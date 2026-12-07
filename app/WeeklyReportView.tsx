@@ -1,5 +1,5 @@
 "use client";
-import {useMemo,useState} from "react";
+import {useEffect,useMemo,useState} from "react";
 import {getWeeklyReportSnapshot,getWeeklyReportHistory,getWeeklyReportSnapshotById,saveWeeklyReportSnapshot,sendWeeklyReport,searchWeeklyReportOpportunities,type WeeklyReportSnapshot} from "./actions";
 type Props={lang:"zh"|"en";emailReady:boolean;onToast:(s:string)=>void};
 const esc=(s:string)=>String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
