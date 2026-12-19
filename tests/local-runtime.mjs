@@ -67,6 +67,7 @@ export function fixture(t) {
   };
   const mail = [];
   const fetch = async (url, options) => {
+    if (url === "/api/response-template") return load("./app/api/response-template/route").GET();
     if (url === "https://api.moonshot.cn/v1/chat/completions") {
       return Response.json({
         choices: [{ message: { content: JSON.stringify({ matches: [{ meedId: "visible", solutions: [] }] }) } }],

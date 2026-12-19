@@ -921,3 +921,18 @@ body { font-size: 15px; line-height: 1.55; }
 .weekly-report-analysis-editor:focus{outline:2px solid rgba(15,130,123,.2);border-color:#83b8ad}
 .weekly-report-analysis-editor::placeholder{color:#9aa9a8}
 @media(max-width:540px){.weekly-report-analysis-editor{min-height:120px;font-size:12px}}
+
+.response-export-status {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  background: #ecf8f4;
+  color: #145b51;
+  border-radius: 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.response-export-status.error { background: #fff4ea; color: #863b17; }
+.response-export-status a { color: inherit; text-decoration: underline; }
+.response-export-status input[type="file"] { display: block; margin-top: 8px; max-width: 100%; }

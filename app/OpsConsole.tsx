@@ -1,11 +1,11 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { countrySourceStrategies, enrichmentFieldMatrix, enrichmentSourcePlaybook, huaweiOfficialSolutionCatalog, industryDispatchDirectory, marketingContentLibrary, meedAudit, meedLatestIngestion, meedLiveVerification, opportunities, opportunityRadarLayers, partnerDirectory as demoDirectory, sourceConnectorConfig, sourceCoverage, sourceKeywordLibrary, sourceScanCadencePlan, type Country, type MarketingContent, type MarketingContentType, type Opportunity, type PartnerDirectoryEntry, type Priority } from "./data";
 import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportunity, decideRegistration, getCollaborationActivity, getManualOpportunities, getPendingRegistrations, getSourceScanRunCount, getSourceScanRuns, getLatestOpportunityRefreshAt, recordPush, respondLeadDistribution, saveOpportunityView, setOpportunityTracking, type CollaborationActivityView, type LeadDistributionView, type OpportunityTrackingView, type PendingRegistrationView, type PushJobView, type SourceScanRunView } from "./actions";
 import type { AppProfile } from "./AccountGate";
 import { LogoutButton } from "./LogoutButton";
-import { FIXED_RESPONSE_TACTIC_CODE, MAX_RESPONSE_TEMPLATE_ROWS, createResponseTemplateXlsx, defaultResponseTemplateContext, inferPreferredProducts, inferTemplateIndustry, responseTemplateColumns, responseTemplateDropdowns, validateResponseTemplateRows, type ResponseTemplateContext } from "./response-import-template";
+import { FIXED_RESPONSE_TACTIC_CODE, MAX_RESPONSE_TEMPLATE_ROWS, createResponseTemplateXlsxFiles, ResponseTemplateError, defaultResponseTemplateContext, inferPreferredProducts, inferTemplateIndustry, responseTemplateColumns, responseTemplateDropdowns, validateResponseTemplateRows, type ResponseTemplateContext } from "./response-import-template";
 import { localText, opportunityBrief as pushOpportunityBrief } from "./localization";
 import { WeeklyReportView } from "./WeeklyReportView";
 
@@ -1073,7 +1073,7 @@ function ImportsView({ lang, scanRuns, onRefreshScans, onManualImport, onTemplat
     </section>
 
     <section className="panel response-template-panel"><div className="panel-head"><div><span className="section-kicker">RESPONSE IMPORT TEMPLATE 202605</span><h2>{tr(lang,"内部系统表头映射","Internal system header mapping")}</h2><span>{tr(lang,"机会点会转成营销响应线索：Response模板统一英文；C/D至少一个联系人字段、N/O必须与国家匹配","Opportunities are converted into nurture responses: Response rows are English-only; C/D require at least one contact field and N/O must match country")}</span></div><button onClick={onTemplateExport}>{tr(lang,"导出模板","Export template")} →</button></div>
-      <div className="response-template-kpis"><div><strong>29</strong><span>{tr(lang,"固定字段","fixed headers")}</span></div><div><strong>500</strong><span>{tr(lang,"单批上限","rows per batch")}</span></div><div><strong>8</strong><span>{tr(lang,"一级行业下拉值","L1 industries")}</span></div><div><strong>29</strong><span>{tr(lang,"产品兴趣选项","product options")}</span></div></div>
+      <div className="response-template-kpis"><div><strong>29</strong><span>{tr(lang,"固定字段","fixed headers")}</span></div><div><strong>{MAX_RESPONSE_TEMPLATE_ROWS}</strong><span>{tr(lang,"单批上限","rows per batch")}</span></div><div><strong>8</strong><span>{tr(lang,"一级行业下拉值","L1 industries")}</span></div><div><strong>29</strong><span>{tr(lang,"产品兴趣选项","product options")}</span></div></div>
       <div className="mapping-strip"><span>政府/军队/水务 → Government & Public Services / Government Sector</span><span>电力/油气 → Energy / Electricity 或 Oil & Gas</span><span>金融/商业 → Others / Retail & Wholesale</span><span>运营商/ICT → Manufacturing / Machinery & Electronic</span></div>
     </section>
 
@@ -1193,10 +1193,29 @@ function DispatchView({ lang, queue, onToast, onRespond }: { lang: Lang; queue: 
   </div>;
 }
 
-function ExportModal({ items, lang, canInternal, close, onToast }: { items: Opportunity[]; lang: Lang; canInternal: boolean; close: () => void; onToast: (message: string) => void }) {
+function ExportModal({ items, preselected, lang, canInternal, close, onToast }: { items: Opportunity[]; preselected: boolean; lang: Lang; canInternal: boolean; close: () => void; onToast: (message: string) => void }) {
   const [mode, setMode] = useState<"response-template" | "custom">("response-template");
   const [templateContext, setTemplateContext] = useState<ResponseTemplateContext>(() => defaultResponseTemplateContext());
-  const [selectedResponseIds, setSelectedResponseIds] = useState<Set<string>>(() => new Set());
+  const [selectedResponseIds, setSelectedResponseIds] = useState(() => new Set(preselected ? items.map(item => item.id) : []));
+  const [exporting, setExporting] = useState(false);
+  const [failure, setFailure] = useState<{ message: string; local: boolean }>();
+  const [downloads, setDownloads] = useState<Array<{ url: string; name: string }>>([]);
+  const attempt = useRef<symbol | null>(null);
+  useEffect(() => () => { attempt.current = null; }, []);
+  function resetExport() {
+    attempt.current = null;
+    setExporting(false);
+    setFailure(undefined);
+    setDownloads([]);
+  }
+  function selectResponseIds(ids: Set<string>) {
+    resetExport();
+    setSelectedResponseIds(ids);
+  }
+  useEffect(() => () => {
+    // Mobile browsers may consume a download after the dialog closes.
+    if (downloads.length) setTimeout(() => downloads.forEach(file => URL.revokeObjectURL(file.url)), 30000);
+  }, [downloads]);
   const selectedResponseItems = items.filter(item => selectedResponseIds.has(item.id));
   const [columns, setColumns] = useState(() => exportColumnDefinitions.filter(definition=>canInternal||!["priority","score","confidence","addressable","owner","funding","participation","win","competitors","summary"].includes(definition.key)).map((definition,index)=>({ ...definition, selected:definition.defaultSelected ?? index<19, header:lang==='zh'?definition.zh:definition.en })));
   const selectedColumns = columns.filter(column=>column.selected && column.header.trim());
@@ -1205,43 +1224,77 @@ function ExportModal({ items, lang, canInternal, close, onToast }: { items: Oppo
   const sampleProducts = sampleItem ? inferPreferredProducts(sampleItem) : "Others";
   const responsePreflightErrors = mode === "response-template" && selectedResponseItems.length ? validateResponseTemplateRows(selectedResponseItems, templateContext) : [];
   const updateColumn = (index:number, patch:Partial<{selected:boolean;header:string}>) => setColumns(current=>current.map((column,columnIndex)=>columnIndex===index?{...column,...patch}:column));
-  const updateTemplate = (key:keyof ResponseTemplateContext,value:string) => setTemplateContext(current=>({...current,[key]:value}));
+  const updateTemplate = (key:keyof ResponseTemplateContext,value:string) => { resetExport(); setTemplateContext(current=>({...current,[key]:value})); };
   const moveColumn = (index:number, direction:-1|1) => setColumns(current=>{ const target=index+direction; if(target<0||target>=current.length)return current; const next=[...current]; [next[index],next[target]]=[next[target],next[index]]; return next; });
   const csvCell = (value:string|number) => `"${String(value).replace(/"/g,'""')}"`;
   const xmlCell = (value:string|number) => String(value).replace(/[&<>"']/g,character=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"})[character]??character);
   const saveFile = (content:string,type:string,extension:string) => { const blob=new Blob([content],{type}); const url=URL.createObjectURL(blob); const link=document.createElement('a'); link.href=url; link.download=`MSSD-opportunities-${new Date().toISOString().slice(0,10)}.${extension}`; link.click(); URL.revokeObjectURL(url); onToast(tr(lang,`已导出 ${items.length} 条机会、${selectedColumns.length} 个自定义字段`,`Exported ${items.length} opportunities with ${selectedColumns.length} custom columns`)); close(); };
-  const saveBlob = (blob:Blob,fileName:string,message:string) => { const url=URL.createObjectURL(blob); const link=document.createElement('a'); link.href=url; link.download=fileName; link.click(); URL.revokeObjectURL(url); onToast(message); close(); };
   const exportCsv = () => { const rows=[selectedColumns.map(column=>csvCell(column.header)).join(','),...items.map(item=>selectedColumns.map(column=>csvCell(column.value(item,lang))).join(','))]; saveFile(`\ufeff${rows.join('\r\n')}`,'text/csv;charset=utf-8','csv'); };
   const exportExcel = () => { const header=selectedColumns.map(column=>`<th>${xmlCell(column.header)}</th>`).join(''); const rows=items.map(item=>`<tr>${selectedColumns.map(column=>`<td>${xmlCell(column.value(item,lang))}</td>`).join('')}</tr>`).join(''); saveFile(`<!doctype html><html><head><meta charset="utf-8"></head><body><table><thead><tr>${header}</tr></thead><tbody>${rows}</tbody></table></body></html>`,'application/vnd.ms-excel;charset=utf-8','xls'); };
-  const exportResponseTemplate = async () => {
+  const exportResponseTemplate = async (original?: File) => {
+    if (!selectedResponseItems.length || exporting) return;
+    const id = Symbol();
+    attempt.current = id;
+    setExporting(true);
+    setDownloads([]);
+    setFailure(undefined);
     try {
-      if (!selectedResponseItems.length) {
-        onToast(tr(lang,"请先勾选要导出的机会点","Select at least one opportunity to export"));
-        return;
+      const files = await createResponseTemplateXlsxFiles(selectedResponseItems, templateContext, original);
+      if (id !== attempt.current) return;
+      const base = "MSSD-response-import-" + new Date().toISOString().slice(0, 10);
+      const links = files.map((file, i) => ({
+        url: URL.createObjectURL(file),
+        name: base + (files.length > 1 ? "-" + (i + 1) : "") + ".xlsx",
+      }));
+      setDownloads(links);
+      if (links.length === 1) {
+        const link = document.createElement("a");
+        link.href = links[0].url;
+        link.download = links[0].name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
       }
-      const blob = await createResponseTemplateXlsx(selectedResponseItems, templateContext);
-      saveBlob(blob, `MSSD-response-import-${new Date().toISOString().slice(0,10)}.xlsx`, tr(lang,`已基于原始内部Response模板导出 ${Math.min(selectedResponseItems.length,MAX_RESPONSE_TEMPLATE_ROWS)} 条，表头、样式和下拉验证已保留；导入前请补齐联系人邮箱或电话`,`Exported ${Math.min(selectedResponseItems.length,MAX_RESPONSE_TEMPLATE_ROWS)} selected rows from the original internal Response template; headers, styling and dropdown validations are preserved. Complete email or phone before import`));
     } catch (error) {
-      onToast(tr(lang,`导出失败：${error instanceof Error ? error.message : "模板生成异常"}`,`Export failed: ${error instanceof Error ? error.message : "template generation error"}`));
+      if (id !== attempt.current) return;
+      const reason = error instanceof ResponseTemplateError ? error.reason : undefined;
+      const messages = {
+        access: tr(lang, "请重新登录已获批的内部账号后再导出。", "Sign in again with an approved internal account."),
+        unavailable: tr(lang, "服务器模板不可用，请联系管理员核对模板配置。", "The server template is unavailable. Ask an administrator to check the configuration."),
+        network: tr(lang, "模板请求失败，请检查网络和登录状态后重试。", "Check your connection and sign-in status, then retry."),
+        invalid: tr(lang, "服务器返回的文件不是有效的 Response 模板。", "The server returned an invalid Response workbook."),
+        local: tr(lang, "请选择未经编辑的 202605 原始模板。", "Select the original, unmodified 202605 template."),
+      };
+      setFailure({
+        message: reason ? messages[reason] : responsePreflightErrors[0] || tr(lang, "工作簿生成失败，请重试。", "Could not generate the workbook. Please retry."),
+        local: canInternal && !!reason && reason !== "access",
+      });
+    } finally {
+      if (id === attempt.current) setExporting(false);
     }
   };
   return <div className="modal-backdrop" onMouseDown={close}><div className="modal export-modal" onMouseDown={event=>event.stopPropagation()}>
     <div className="modal-head"><div><span className="section-kicker">CUSTOM EXPORT</span><h2>{tr(lang,"自定义表头导出","Custom header export")}</h2></div><button onClick={close}>×</button></div>
-    <div className="export-mode-switch"><button className={mode==='response-template'?'active':''} onClick={()=>setMode('response-template')}><strong>{tr(lang,"内部Response导入模板","Internal Response template")}</strong><small>{tr(lang,"固定29列表头 · 行业自动填充 · .xlsx","Fixed 29 headers · Industry autofill · .xlsx")}</small></button><button className={mode==='custom'?'active':''} onClick={()=>setMode('custom')}><strong>{tr(lang,"通用自定义导出","General custom export")}</strong><small>{tr(lang,"自由选择字段、改表头和顺序","Choose fields, headers and order")}</small></button></div>
+    <div className="export-mode-switch"><button className={mode==='response-template'?'active':''} onClick={()=>{resetExport(); setMode('response-template');}}><strong>{tr(lang,"内部Response导入模板","Internal Response template")}</strong><small>{tr(lang,"固定29列表头 · 行业自动填充 · .xlsx","Fixed 29 headers · Industry autofill · .xlsx")}</small></button><button className={mode==='custom'?'active':''} onClick={()=>{resetExport(); setMode('custom');}}><strong>{tr(lang,"通用自定义导出","General custom export")}</strong><small>{tr(lang,"自由选择字段、改表头和顺序","Choose fields, headers and order")}</small></button></div>
     <div className="export-scope"><strong>{mode === "response-template" ? selectedResponseItems.length : items.length}</strong><span>{tr(lang,"条机会将按当前筛选或勾选范围导出","opportunities from the current filter or selection")}</span><em>{mode==='response-template'?`${responseTemplateColumns.length} ${tr(lang,"列","columns")}`:`${selectedColumns.length} ${tr(lang,"列","columns")}`}</em></div>
     {mode === 'response-template' ? <>
       <section className="response-opportunity-picker">
         <div className="response-picker-head">
-          <div><strong>{tr(lang,"选择要导出的机会点","Select opportunities to export")}</strong><small>{tr(lang,"默认不勾选；仅导出你手动选中的项目。","Nothing is selected by default; only manually selected opportunities will be exported.")}</small></div>
+          <div><strong>{tr(lang,"选择要导出的机会点","Select opportunities to export")}</strong><small>{tr(lang,"保留雷达中已勾选的项目，仅导出下方已选项。","Radar selections are carried over. Only checked items below are exported.")}</small></div>
           <em>{selectedResponseItems.length}/{items.length} {tr(lang,"已选","selected")}</em>
         </div>
         <div className="response-picker-actions">
-          <button type="button" onClick={() => setSelectedResponseIds(new Set(items.map(item => item.id)))}>{tr(lang,"全选当前列表","Select all")}</button>
-          <button type="button" onClick={() => setSelectedResponseIds(new Set())}>{tr(lang,"清空选择","Clear selection")}</button>
+          <button type="button" onClick={() => selectResponseIds(new Set(items.map(item => item.id)))}>{tr(lang,"全选当前列表","Select all")}</button>
+          <button type="button" onClick={() => selectResponseIds(new Set())}>{tr(lang,"清空选择","Clear selection")}</button>
         </div>
         <div className="response-picker-list">
           {items.map(item => <label key={item.id} className={selectedResponseIds.has(item.id) ? "selected" : ""}>
-            <input type="checkbox" checked={selectedResponseIds.has(item.id)} onChange={event => setSelectedResponseIds(current => { const next = new Set(current); if (event.target.checked) next.add(item.id); else next.delete(item.id); return next; })}/>
+            <input type="checkbox" checked={selectedResponseIds.has(item.id)} onChange={event => {
+              const next = new Set(selectedResponseIds);
+              if (event.target.checked) next.add(item.id);
+              else next.delete(item.id);
+              selectResponseIds(next);
+            }}/>
             <span><strong>{lang === "zh" ? item.title : item.titleEn || item.title}</strong><small>{item.id} · {localTerm(lang,item.country)} · {localTerm(lang,item.industry)} · {exportText(lang,item.value)}</small></span>
           </label>)}
         </div>
@@ -1257,7 +1310,7 @@ function ExportModal({ items, lang, canInternal, close, onToast }: { items: Oppo
       <div className="template-autofill">
         <div><small>{tr(lang,"样例行业映射","Sample industry mapping")}</small><strong>{sampleIndustry.industryL1} / {sampleIndustry.industryL2}</strong></div>
         <div><small>{tr(lang,"样例产品兴趣","Sample preferred product")}</small><strong>{sampleProducts}</strong></div>
-        <div><small>{tr(lang,"导入限制","Import limit")}</small><strong>{tr(lang,`每次最多${MAX_RESPONSE_TEMPLATE_ROWS}条`,`Max ${MAX_RESPONSE_TEMPLATE_ROWS} rows per batch`)}</strong></div>
+        <div><small>{tr(lang,"导入限制","Import limit")}</small><strong>{tr(lang,`每个文件最多${MAX_RESPONSE_TEMPLATE_ROWS}条，超出自动分批`,`Max ${MAX_RESPONSE_TEMPLATE_ROWS} rows per batch`)}</strong></div>
       </div>
       {!selectedResponseItems.length ? <div className="response-preflight warning"><strong>{tr(lang,"尚未选择机会点","No opportunities selected")}</strong><span>{tr(lang,"请先勾选至少一个机会点，再检查并导出Response模板。","Select at least one opportunity before validating and exporting the Response template.")}</span></div> : responsePreflightErrors.length ? <div className="response-preflight warning"><strong>{tr(lang,`自检发现 ${responsePreflightErrors.length} 个导入风险`,`Self-check found ${responsePreflightErrors.length} import risks`)}</strong><span>{tr(lang,"系统会优先自动补齐机构电话/采购入口电话；仍失败时会在点击导出后显示具体错误。","The system first auto-fills institution or procurement-entry phone numbers; if export still fails, clicking Export will show the exact error.")}</span><ul>{responsePreflightErrors.slice(0,3).map(error=><li key={error}>{error}</li>)}</ul></div> : <div className="response-preflight ok"><strong>{tr(lang,"自检通过","Self-check passed")}</strong><span>{tr(lang,"当前范围满足英文数据、联系人必填、国家-城市匹配和下拉值规则。","Current scope satisfies English-only data, mandatory contact, country-location and dropdown rules.")}</span></div>}
       <div className="template-column-preview"><div className="template-column-head"><span>{tr(lang,"表头","Header")}</span><span>{tr(lang,"自动填充规则","Autofill rule")}</span></div>{responseTemplateColumns.map(column=><div key={column.key}><strong>{column.header}</strong><span>{column.description}</span></div>)}</div>
@@ -1267,7 +1320,24 @@ function ExportModal({ items, lang, canInternal, close, onToast }: { items: Oppo
       <div className="export-columns">{columns.map((column,index)=><div className={column.selected?'selected':''} key={column.key}><label><input type="checkbox" checked={column.selected} onChange={event=>updateColumn(index,{selected:event.target.checked})}/><span>✓</span></label><strong>{lang==='zh'?column.zh:column.en}</strong><input value={column.header} disabled={!column.selected} onChange={event=>updateColumn(index,{header:event.target.value})}/><aside><button disabled={index===0} onClick={()=>moveColumn(index,-1)}>↑</button><button disabled={index===columns.length-1} onClick={()=>moveColumn(index,1)}>↓</button></aside></div>)}</div>
       <div className="export-note">{tr(lang,"表头名称和列顺序会原样写入导出文件；可用字段已按账户角色控制。Excel格式为兼容.xls，CSV使用UTF-8编码。","Header names and column order are written exactly as configured; available fields are role-controlled. Excel uses compatible .xls and CSV uses UTF-8.")}</div>
     </>}
-    <div className="modal-actions"><button onClick={close}>{tr(lang,"取消","Cancel")}</button>{mode==='custom'?<><button disabled={!selectedColumns.length} onClick={exportCsv}>{tr(lang,"导出CSV","Export CSV")}</button><button className="primary" disabled={!selectedColumns.length} onClick={exportExcel}>{tr(lang,"导出Excel","Export Excel")} →</button></>:<button className="primary" disabled={!selectedResponseItems.length || !templateContext.actionType || !templateContext.platformName || !templateContext.agreeToContact} onClick={exportResponseTemplate}>{tr(lang,"导出内部模板.xlsx","Export template .xlsx")} →</button>}</div>
+    {failure && <div className="response-export-status error" role="alert">
+      <strong>{failure.message}</strong>
+      {failure.local && <label>
+        {tr(lang,"也可以选择原版 Response Import Template 202605.xlsx 直接导出。文件仅在本机处理。","Or choose the original Response Import Template 202605.xlsx to export locally. No file is uploaded.")}
+        <input type="file" accept=".xlsx" onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) void exportResponseTemplate(file);
+        }}/>
+      </label>}
+    </div>}
+    {downloads.length > 0 && <div className="response-export-status" role="status">
+      <strong>{downloads.length === 1
+        ? tr(lang,"文件已生成。若下载未开始，请点击下方链接。","Workbook ready. If the download did not start, use the link below.")
+        : tr(lang,"已按每批 499 条拆分，请逐个下载。","Split into batches of 499. Download each file below.")}</strong>
+      {downloads.map(file => <a key={file.url} href={file.url} download={file.name}>{file.name}</a>)}
+    </div>}
+    <div className="modal-actions"><button onClick={close}>{tr(lang,"取消","Cancel")}</button>{mode==='custom'?<><button disabled={!selectedColumns.length} onClick={exportCsv}>{tr(lang,"导出CSV","Export CSV")}</button><button className="primary" disabled={!selectedColumns.length} onClick={exportExcel}>{tr(lang,"导出Excel","Export Excel")} →</button></>:<button className="primary" disabled={exporting || !selectedResponseItems.length || !templateContext.actionType || !templateContext.platformName || !templateContext.agreeToContact} onClick={() => void exportResponseTemplate()}>{exporting ? tr(lang,"正在生成…","Generating…") : tr(lang,"导出内部模板.xlsx","Export template .xlsx")} →</button>}</div>
   </div></div>;
 }
 
@@ -1676,7 +1746,7 @@ export function OpsConsole({ directory, authUser, initialProfile, initialPending
     {canInternal && dispatchOpen&&<LeadDispatchModal items={dispatchItems} lang={lang} close={()=>setDispatchOpen(false)} onCreated={rows=>{setLeadDistributions(current=>[...rows,...current]); setView("dispatch");}} onToast={showToast}/>}
     {canInternal && archiveModalOpen && <div className="modal-backdrop" onMouseDown={()=>{if(!trackingSaving)setArchiveModalOpen(false)}}><div className="modal tracking-archive-modal" role="dialog" aria-modal="true" onMouseDown={event=>event.stopPropagation()}><div className="modal-head"><div><span className="section-kicker">STOP TRACKING</span><h2>{tr(lang,"确认退出跟踪","Confirm stop tracking")}</h2></div><button disabled={trackingSaving} onClick={()=>setArchiveModalOpen(false)}>×</button></div><p>{tr(lang,`你选择了 ${[...bulkIds].filter(id=>trackingById.get(id)?.status!=="archived").length} 个机会点。归档后会从首页和默认机会雷达中隐藏，但仍可在“已归档”中查看或恢复。`,`You selected ${[...bulkIds].filter(id=>trackingById.get(id)?.status!=="archived").length} opportunities. Archived records will be hidden from the home page and default radar view, but remain available in Archived for review or restoration.`)}</p><label className="tracking-reason-field"><span>{tr(lang,"退出跟踪理由（必填）","Reason for stopping tracking (required)")}</span><textarea value={archiveReason} onChange={event=>setArchiveReason(event.target.value)} maxLength={1000} rows={4} placeholder={tr(lang,"例如：项目已取消、ICT范围不匹配、预算/采购路径不明确、重复线索……","e.g. project cancelled, no ICT fit, unclear budget/procurement path, duplicate lead…")}/><small>{archiveReason.trim().length}/1000</small></label><div className="modal-actions"><button disabled={trackingSaving} onClick={()=>setArchiveModalOpen(false)}>{tr(lang,"取消","Cancel")}</button><button className="primary" disabled={trackingSaving || !archiveReason.trim()} onClick={()=>void submitTrackingChange("archived",[...bulkIds].filter(id=>trackingById.get(id)?.status!=="archived"),archiveReason)}>{trackingSaving?tr(lang,"保存中…","Saving…"):tr(lang,"确认归档并退出跟踪","Confirm archive & stop tracking")}</button></div></div></div>}
     {catalogOpen&&<div className="modal-backdrop" onMouseDown={()=>setCatalogOpen(false)}><div className="modal" role="dialog" aria-modal="true" aria-label={tr(lang,"华为产品与解决方案目录","Huawei product and solution catalog")} onMouseDown={event=>event.stopPropagation()} style={{width:"min(1100px, 96vw)", maxWidth:"1100px", maxHeight:"88vh", overflowY:"auto"}}><div className="modal-head"><div><span className="section-kicker">HUAWEI SOLUTION CATALOG</span><h2>{tr(lang,"华为产品与解决方案目录","Huawei Product & Solution Catalog")}</h2><p>{tr(lang,"按能力域浏览产品系列、典型场景和适用行业。具体产品适配需结合项目Scope进一步核实。","Browse product families, use cases and industries by capability domain. Final fit must be validated against each project's scope.")}</p></div><button aria-label={tr(lang,"关闭","Close")} onClick={()=>setCatalogOpen(false)}>×</button></div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:"14px",marginTop:"18px"}}>{huaweiOfficialSolutionCatalog.map(item=><section key={item.id} style={{border:"1px solid var(--border, #dfe5ec)",borderRadius:"12px",padding:"16px",background:"var(--surface, #fff)",minWidth:0}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"start",gap:"8px"}}><h3 style={{margin:"0 0 10px",fontSize:"16px"}}>{lang==="zh"?item.category:item.categoryEn}</h3><span style={{fontSize:"11px",opacity:.65,whiteSpace:"nowrap"}}>{item.id}</span></div><div style={{fontSize:"12px",fontWeight:650,marginBottom:"6px"}}>{tr(lang,"产品系列","Product families")}</div><div style={{display:"flex",flexWrap:"wrap",gap:"6px",marginBottom:"12px"}}>{item.productFamilies.map(name=><span key={name} style={{fontSize:"12px",borderRadius:"999px",padding:"4px 8px",background:"var(--subtle, #f1f5f9)"}}>{name}</span>)}</div><div style={{fontSize:"12px",fontWeight:650,marginBottom:"5px"}}>{tr(lang,"典型场景","Typical scenarios")}</div><p style={{fontSize:"13px",lineHeight:1.55,margin:"0 0 12px"}}>{item.scenarios.join(lang==="zh"?"、":", ")}</p><div style={{fontSize:"12px",fontWeight:650,marginBottom:"5px"}}>{tr(lang,"适用行业","Industries")}</div><p style={{fontSize:"12px",lineHeight:1.5,opacity:.8,margin:"0 0 14px"}}>{item.industries.join(lang==="zh"?"、":", ")}</p><a href={item.sourceUrl} target="_blank" rel="noreferrer" style={{fontSize:"12px",fontWeight:650}}>{tr(lang,"查看华为官方产品与方案","View Huawei official products & solutions")} ↗</a></section>)}</div><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:"12px",flexWrap:"wrap",marginTop:"18px",paddingTop:"14px",borderTop:"1px solid var(--border, #dfe5ec)"}}><small style={{opacity:.7}}>{tr(lang,"当前目录包含 8 个预设能力域；不是实时产品库存或项目适配结论。","8 predefined domains; this is not a live inventory or confirmed project-fit assessment.")}</small><button className="primary" onClick={()=>setCatalogOpen(false)}>{tr(lang,"关闭目录","Close catalog")}</button></div></div></div>}
-    {exportOpen&&<ExportModal key={lang} items={exportItems} lang={lang} canInternal={canInternal} close={()=>setExportOpen(false)} onToast={showToast}/>}
+    {exportOpen&&<ExportModal key={lang} items={exportItems} preselected={bulkIds.size > 0} lang={lang} canInternal={canInternal} close={()=>setExportOpen(false)} onToast={showToast}/>}
     {canInternal && shareOpen&&<ShareModal
       items={shareItems}
       lang={lang}
