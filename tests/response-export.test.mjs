@@ -71,3 +71,17 @@ test("Response batches include every selected opportunity exactly once in select
   assert.deepEqual(batches.map(rows => rows.length), [499, 2]);
   assert.deepEqual(batches.flat(), items.map(row => row.id));
 });
+
+test("preview serves the pinned workbook only after approval and without a D1 resource migration", async (t) => {
+  const { load, sql } = fixture(t, Buffer.from(sample).toString("base64"));
+  sql.exec("DROP TABLE internal_resources");
+  const { GET } = load("./app/api/response-template/route");
+  const response = await GET();
+  assert.equal(response.status, 200);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), sample);
+  assert.match(response.headers.get("cache-control"), /private, no-store/);
+  sql.exec("UPDATE users SET identity_type='partner'");
+  assert.equal((await GET()).status, 403);
+  sql.exec("UPDATE users SET identity_type='huawei_cn', status='pending'");
+  assert.equal((await GET()).status, 403);
+});

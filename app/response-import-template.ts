@@ -1,3 +1,4 @@
+import { responseTemplateSha256 } from "./response-template-version";
 import type { Opportunity } from "./data";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
@@ -581,14 +582,12 @@ export class ResponseTemplateError extends Error {
 
 // Only the original, unmodified 202605 file is accepted as a local alternative.
 // A previously completed workbook might contain another export's personal data.
-const originalDigest = "cee5394673f85c27ea1267aa517e5a8bf9fecd18185a5f77f8b1449a978984c9";
-
 async function loadTemplateWorkbook(original?: File) {
   if (original) {
     if (original.size !== 62579) throw new ResponseTemplateError("local");
     const contents = await original.arrayBuffer();
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", contents));
-    if (Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") !== originalDigest) {
+    if (Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") !== responseTemplateSha256) {
       throw new ResponseTemplateError("local");
     }
     return new Uint8Array(contents);

@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 
 // Compile entire project modules with the app's TypeScript version. Replace
 // only the Cloudflare bindings, identity provider and external HTTP transport.
-export function fixture(t) {
+export function fixture(t, previewTemplate = "") {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   for (const file of readdirSync("drizzle")
@@ -93,11 +93,11 @@ export function fixture(t) {
       const { outputText } = ts.transpileModule(readFileSync(filename, "utf8"), {
         compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
       });
-      modules.set(filename, compileFunction(outputText, ["exports", "require", "fetch"], { filename }));
+      modules.set(filename, compileFunction(outputText, ["exports", "require", "fetch", "__PREVIEW_RESPONSE_XLSX__"], { filename }));
     }
     const exports = {};
     cache.set(filename, exports);
-    modules.get(filename)(exports, (name) => load(name, dirname(filename)), fetch);
+    modules.get(filename)(exports, (name) => load(name, dirname(filename)), fetch, previewTemplate);
     return exports;
   }
   function add(id, review = "verified", license = "public", time = Date.parse("2026-12-04T00:00:00Z")) {

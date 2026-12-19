@@ -40,3 +40,9 @@ npx wrangler d1 execute DATABASE_NAME --remote --file=/secure/iraq.private.sql
 - 系统提示登录或权限问题时，请重新登录已获批的内部账号。若服务端尚未配置模板，请核对 D1 中的 `response-template` 记录。
 - 服务器模板不可用时，已登录的内部用户可以在导出窗口选择原版 `Response Import Template 202605.xlsx`。浏览器在本机核对原文件指纹并生成结果，不上传文件，也不会修改服务器配置。重新保存过的模板或上次导出的文件无法通过校验。
 - 导入前核对联系人字段。缺少个人电话时，系统仍沿用原有的公司电话或所在国家采购入口电话补齐规则。
+
+### 第一阶段分支预览
+
+Cloudflare Workers Builds 构建 `codex/phase-one-data-integrity` 时会尝试从当前 `main` 获取尚未迁移的原版模板。仅当 SHA-256 与核准版本一致时，预览服务端才会使用该副本。模板不会进入前端静态资源，下载仍要求通过内部账号审批。此过程不写 D1，也不从 Git 历史恢复文件。
+
+构建日志出现 `Verified Response 202605 for the branch preview server.` 即表示校验通过。若原版文件不再可读，系统沿用 D1 和本机选择流程。此过渡措施只适用于该分支的预览，合并前仍须准备 D1 模板。
