@@ -1,3 +1,4 @@
+import { savedRanking } from "../../saved-ranking";
 import { env } from "cloudflare:workers";
 
 type TelegramTenderRecord = {
@@ -24,6 +25,7 @@ type TelegramTenderIngestPayload = {
     channels?: number;
     fetchedMessages?: number;
     relevantMessages?: number;
+    translatedMessages?: number;
     promotedCount?: number;
   };
   records?: TelegramTenderRecord[];
@@ -160,11 +162,11 @@ async function upsertTenderSignal(db: D1Database, record: TelegramTenderRecord, 
   if (hasArabic && (!translatedText || /[\u0600-\u06FF]/.test(translatedText) || record.translationStatus !== "translated")) return { skipped: true, existing: false };
 
   const id = stableRecordId(record, country.code);
-  const existing = await db.prepare("SELECT id FROM opportunities WHERE id = ?").bind(id).first<{ id: string }>();
+  const existing = await db.prepare("SELECT id, solution_matches FROM opportunities WHERE id = ?").bind(id).first<{ id: string; solution_matches: string | null }>();
   const title = titleFrom(record);
   const analysisText = `${title} ${translatedText || text}`;
   const industry = normalizeIndustry(analysisText);
-  const { score, priority } = scoreTender(analysisText);
+  const { score, priority } = savedRanking(existing?.solution_matches, scoreTender(analysisText));
   const sourceName = `Telegram Tender · ${safeText(record.channelTitle || record.channel, "Public Channel")}`;
   const sourceUrl = safeText(record.url);
   const publishedAt = dateToMs(record.publishedAt, now);

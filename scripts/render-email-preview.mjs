@@ -12,18 +12,18 @@ const entry = `
   import { opportunities } from "./app/data.ts";
 
   export function renderPreview() {
-    const selected = opportunities.slice(0, 2);
+    // Synthetic local preview only. Production permissions come from the D1 catalog.
+    const selected = opportunities.slice(0, 2).map(item => ({ ...item, partnerShareable: true }));
     const content = buildContent(
       selected,
       "partner",
-      "Zhao Wenjun",
+      "Preview Sender",
       ${JSON.stringify(lang)},
       {
         pushId: "PUSH-PREVIEW-20260909",
         ackToken: "preview-token-not-for-production",
         slaDueAt: "2026-09-16T09:00:00.000Z",
       },
-      new Map(),
     );
     return content;
   }
@@ -77,7 +77,7 @@ const checks = {
   lang,
   outputPath,
   bytes: Buffer.byteLength(html),
-  opportunityCards: (html.match(/Partner-safe view ·|伙伴安全版 ·/g) || []).length,
+  opportunityCards: (html.match(/#opportunity-/g) || []).length,
   hasOutlookTables: /role="presentation"/.test(html),
   hasInlineStyles: /style="[^"]+"/.test(html),
   hasConfirmationLink: /\/partner-ack\?push=/.test(html),

@@ -44,3 +44,10 @@ next-env.d.ts
 /outputs/
 /work/
 /artifacts/
+
+# Sensitive inputs are provisioned directly into D1.
+*.private.sql
+/private/
+/app/meed-contacts.ts
+/public/templates/*.xlsx
+/iraq-mtl-marketing-platform*.zip

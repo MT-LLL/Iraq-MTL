@@ -23,18 +23,22 @@ database_id = "..."
 
 ## 2. Apply D1 migrations
 
-Run these after creating the database:
+For a **new, empty** database only, check the target database name in package.json, install dependencies and run all migrations in order.
 
-```bash
-npx wrangler d1 execute mssd_mtl_prod --file=drizzle/0000_yellow_vulcan.sql --remote
-npx wrangler d1 execute mssd_mtl_prod --file=drizzle/0001_sticky_revanche.sql --remote
-npx wrangler d1 execute mssd_mtl_prod --file=drizzle/0002_tiresome_tarot.sql --remote
-```
+    npm ci
+    npm run d1:migrate:remote
+
+For an existing installation, check which migrations are present and apply only missing migrations. On a database already at 0009, the new migration is idempotent.
+
+    npx wrangler d1 execute mssd_mtl_prod --file=drizzle/0010_internal_resources.sql --remote
+
+Before releasing, follow the [private data migration guide](docs/PRIVATE_DATA.md). The deployment workflow creates the table but never loads its contents. Merging to main triggers a production deployment.
 
 ## 3. Configure secrets and variables
 
 In Cloudflare dashboard, set Worker variables/secrets:
 
+- `MSSD_ADMIN_EMAILS` as a Worker secret with the approved administrator addresses. Verify the existing setting before upgrading. The deployment preserves dashboard variables.
 - `MSSD_SITE_URL`
 - `RESEND_API_KEY` as a secret
 - `RESEND_FROM_EMAIL`

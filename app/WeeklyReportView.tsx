@@ -1,52 +1,645 @@
 "use client";
-import {useEffect,useMemo,useState} from "react";
-import {getWeeklyReportSnapshot,getWeeklyReportHistory,getWeeklyReportSnapshotById,saveWeeklyReportSnapshot,sendWeeklyReport,searchWeeklyReportOpportunities,type WeeklyReportSnapshot} from "./actions";
-type Props={lang:"zh"|"en";emailReady:boolean;onToast:(s:string)=>void};
-const esc=(s:string)=>String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
-const date=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-export function WeeklyReportView({lang,emailReady,onToast}:Props){
- const [audience,setAudience]=useState<"internal"|"partner">("internal"),[language,setLanguage]=useState<"zh"|"en">(lang);
- const [weekStart,setWeekStart]=useState(()=>{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7)-7);return date(d)});
- const [weekEnd,setWeekEnd]=useState(()=>{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7)-1);return date(d)});
- const [snapshot,setSnapshot]=useState<WeeklyReportSnapshot|null>(null),[recipients,setRecipients]=useState("");
- const [history,setHistory]=useState<Array<{id:string;weekStart:string;weekEnd:string;audience:string;language:string;sendStatus:string;createdAt:string}>>([]);
- const [busy,setBusy]=useState(false),[sending,setSending]=useState(false),[saving,setSaving]=useState(false);
- const [searchQueries,setSearchQueries]=useState<Record<number,string>>({}),[searchResults,setSearchResults]=useState<Record<number,Array<any>>>({}),[searchingSlot,setSearchingSlot]=useState<number|null>(null);
- const t=(zh:string,en:string)=>language==="zh"?zh:en;
- const metrics:Array<[string,number]>=snapshot?[
-  [t("机会库总数","Active opportunities"),snapshot.totalOpportunities],[t("本周新增","New this week"),snapshot.newOpportunities],[t("新增关键机会","New key opportunities"),snapshot.newKeyOpportunities],
-  ...(audience==="internal"?[[t("邮件推送","Email pushes"),snapshot.emailPushes],[t("发送成功","Emails sent"),snapshot.emailSent],[t("伙伴已确认","Partner acknowledged"),snapshot.partnerAcknowledged],[t("伙伴待响应","Partner pending"),snapshot.partnerPending],[t("伙伴退回","Partner returned"),snapshot.partnerReturned]]:[])
- ]:[];
- const updateOwner=(id:string,owner:string)=>setSnapshot(current=>current?({...current,topOpportunities:current.topOpportunities.map(item=>item.id===id?{...item,owner}:item)}):current);
- const searchTop5=async(index:number,query:string)=>{setSearchQueries(current=>({...current,[index]:query}));if(query.trim().length<2){setSearchResults(current=>({...current,[index]:[]}));return}setSearchingSlot(index);try{const results=await searchWeeklyReportOpportunities(query,audience,language);setSearchResults(current=>({...current,[index]:results}))}catch(e){onToast(e instanceof Error?e.message:"Opportunity search failed")}finally{setSearchingSlot(current=>current===index?null:current)}};
- const selectTop5=(index:number,item:any)=>{if(snapshot?.topOpportunities.some((existing,slot)=>slot!==index&&existing.id===item.id)){onToast(t("同一机会点不能重复选择","An opportunity can only be selected once"));return}setSnapshot(current=>{if(!current)return current;const next=[...current.topOpportunities];while(next.length<5)next.push({id:"",title:"",country:"",industry:"",stage:"",summary:"",solution:"",coreJudgment:"",owner:""});next[index]={...item,owner:""};return {...current,topOpportunities:next}});setSearchQueries(current=>({...current,[index]:""}));setSearchResults(current=>({...current,[index]:[]}))};
- const clearTop5=(index:number)=>{setSnapshot(current=>{if(!current)return current;const next=[...current.topOpportunities];while(next.length<5)next.push({id:"",title:"",country:"",industry:"",stage:"",summary:"",solution:"",coreJudgment:"",owner:""});next[index]={id:"",title:"",country:"",industry:"",stage:"",summary:"",solution:"",coreJudgment:"",owner:""};return {...current,topOpportunities:next}})};
+import { useEffect, useRef, useState } from "react";
+import {
+  getWeeklyReportSnapshot,
+  getWeeklyReportHistory,
+  getWeeklyReportSnapshotById,
+  saveWeeklyReportSnapshot,
+  sendWeeklyReport,
+  searchWeeklyReportOpportunities,
+  type WeeklyReportSnapshot,
+} from "./actions";
+type Props = { lang: "zh" | "en"; emailReady: boolean; onToast: (s: string) => void };
+import { reportMetrics, renderReport } from "./report-render";
+import { previousBaghdadWeek } from "./report-period";
+type Project = WeeklyReportSnapshot["topOpportunities"][number];
+export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
+  const [audience, setAudience] = useState<"internal" | "partner">("internal"),
+    [language, setLanguage] = useState<"zh" | "en">(lang);
+  const [weekStart, setWeekStart] = useState(() => previousBaghdadWeek(Date.now()).weekStart);
+  const [weekEnd, setWeekEnd] = useState(() => previousBaghdadWeek(Date.now()).weekEnd);
+  const [snapshot, setSnapshot] = useState<WeeklyReportSnapshot | null>(null),
+    [recipients, setRecipients] = useState("");
+  const [history, setHistory] = useState<
+    Array<{
+      id: string;
+      weekStart: string;
+      weekEnd: string;
+      audience: string;
+      language: string;
+      sendStatus: string;
+      createdAt: string;
+    }>
+  >([]);
+  const [busy, setBusy] = useState(false),
+    [sending, setSending] = useState(false),
+    [saving, setSaving] = useState(false);
+  const [searchQueries, setSearchQueries] = useState<Record<number, string>>({}),
+    [searchResults, setSearchResults] = useState<Record<number, Project[]>>({}),
+    [searchingSlot, setSearchingSlot] = useState<number | null>(null);
+  const t = (zh: string, en: string) => (language === "zh" ? zh : en);
+  const metrics = snapshot ? reportMetrics(snapshot, audience, language) : [];
+  const request = useRef(0);
+  const searches = useRef<Record<number, number>>({});
+  const reset = () => {
+    request.current++;
+    searches.current = {};
+    setSnapshot(null);
+    setSearchResults({});
+    setSearchQueries({});
+    setRecipients("");
+    setSearchingSlot(null);
+    setBusy(false);
+  };
+  const searchTop5 = async (index: number, query: string) => {
+    const version = request.current;
+    const n = (searches.current[index] ?? 0) + 1;
+    searches.current[index] = n;
+    setSearchQueries((current) => ({ ...current, [index]: query }));
+    if (query.trim().length < 2) {
+      setSearchResults((current) => ({ ...current, [index]: [] }));
+      return;
+    }
+    setSearchingSlot(index);
+    try {
+      const results = await searchWeeklyReportOpportunities(query, audience, language);
+      if (request.current !== version || searches.current[index] !== n) return;
+      setSearchResults((current) => ({ ...current, [index]: results }));
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : "Opportunity search failed");
+    } finally {
+      setSearchingSlot((current) => (current === index ? null : current));
+    }
+  };
+  const selectTop5 = (index: number, item: Project) => {
+    if (snapshot?.topOpportunities.some((existing, slot) => slot !== index && existing.id === item.id)) {
+      onToast(t("同一机会点不能重复选择", "An opportunity can only be selected once"));
+      return;
+    }
+    setSnapshot((current) => {
+      if (!current) return current;
+      const next = [...current.topOpportunities];
+      while (next.length < 5)
+        next.push({
+          id: "",
+          title: "",
+          country: "",
+          industry: "",
+          stage: "",
+          summary: "",
+          solution: "",
+          coreJudgment: "",
+          owner: "",
+        });
+      next[index] = { ...item, owner: "" };
+      return { ...current, topOpportunities: next };
+    });
+    setSearchQueries((current) => ({ ...current, [index]: "" }));
+    setSearchResults((current) => ({ ...current, [index]: [] }));
+  };
+  const clearTop5 = (index: number) => {
+    setSnapshot((current) => {
+      if (!current) return current;
+      const next = [...current.topOpportunities];
+      while (next.length < 5)
+        next.push({
+          id: "",
+          title: "",
+          country: "",
+          industry: "",
+          stage: "",
+          summary: "",
+          solution: "",
+          coreJudgment: "",
+          owner: "",
+        });
+      next[index] = {
+        id: "",
+        title: "",
+        country: "",
+        industry: "",
+        stage: "",
+        summary: "",
+        solution: "",
+        coreJudgment: "",
+        owner: "",
+      };
+      return { ...current, topOpportunities: next };
+    });
+  };
 
- const html=useMemo(()=>{
-  if(!snapshot)return "";
-  const cells=metrics.map(([label,value])=>`<td style="padding:12px;border:1px solid #dce7e5;background:#f6faf9;font:12px Arial;color:#5b7078">${esc(label)}<br><b style="font-size:22px;color:#123746">${value}</b></td>`).join("");
-  const projects=snapshot.topOpportunities.filter(x=>x.id).slice(0,5).map((x,i)=>`<tr><td style="padding:14px 16px;border-bottom:1px solid #e5ecea;font:13px/1.65 Arial;color:#38545d"><div style="font-size:15px;line-height:1.45;color:#173c49;font-weight:700">${i+1}. ${esc(x.title)}</div><div style="margin:4px 0 9px;color:#71848a;font-size:12px">${t("责任人","Owner")}: ${esc(x.owner||t("待指定","Unassigned"))}</div><div style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:9px"><span style="padding:4px 8px;background:#f1f6f5;border:1px solid #e1eae7;border-radius:6px;font-size:11px;font-weight:400">${t("截止日期","Deadline")}: ${esc(x.deadline||t("待公布","TBD"))}</span>${x.score!==undefined?`<span style="padding:4px 8px;background:#f1f6f5;border:1px solid #e1eae7;border-radius:6px;font-size:11px;font-weight:400">${t("评分","Score")}: ${esc(String(x.score))}/100</span>`:""}</div><div style="padding:9px 11px;margin-top:6px;background:#f8fbfa;border-left:3px solid #9bc9bd;border-radius:5px"><div style="font-size:11px;color:#6b8582;margin-bottom:3px">${t("华为匹配方案","Huawei Solution Match")}</div><div style="font-size:12px;font-weight:400;white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.solution||t("暂无匹配方案","No solution match available"))}</div></div><div style="padding:9px 11px;margin-top:7px;background:#fbfaf7;border-left:3px solid #d8c8a6;border-radius:5px"><div style="font-size:11px;color:#8a795a;margin-bottom:3px">${t("核心判断","Core Judgment")}</div><div style="font-size:12px;font-weight:400;white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.coreJudgment||t("暂无核心判断","No core judgment available"))}</div></div></td></tr>`).join("");
-  const keyProgressBlock=audience==="internal"?`<tr><td style="padding:18px 22px 6px;font:bold 16px Arial;color:#0f827b">${t("本周关键进展","Key Progress This Week")}</td></tr><tr><td style="padding:0 22px 18px;font:13px/1.7 Arial;color:#294b56;white-space:pre-wrap">${esc(snapshot.keyProgress||t("暂无填写","Not provided"))}</td></tr>`:"";
-  const internalSections=audience==="internal"?`<tr><td style="padding:8px 22px 6px;font:bold 16px Arial;color:#0f827b">${t("下一步计划","Next Steps")}</td></tr><tr><td style="padding:0 22px 16px;font:13px/1.7 Arial;color:#294b56;white-space:pre-wrap">${esc(snapshot.nextSteps||t("暂无填写","Not provided"))}</td></tr><tr><td style="padding:8px 22px 6px;font:bold 16px Arial;color:#a65f2b">${t("关键风险求助","Key Risks & Support Needed")}</td></tr><tr><td style="padding:0 22px 22px;font:13px/1.7 Arial;color:#294b56;white-space:pre-wrap">${esc(snapshot.keyRisksHelp||t("暂无填写","Not provided"))}</td></tr>`:"";
-  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#f3f6f5;padding:24px"><table role="presentation" width="100%" style="max-width:760px;margin:auto;background:white;border-collapse:collapse"><tr><td style="padding:28px;background:#0b2738;color:white;font:14px Arial"><small>IRAQ MTL · WEEKLY OPERATIONS</small><h1>${t("伊拉克市场机会运营周报","Iraq Market Opportunity Weekly Report")}</h1>${snapshot.weekStart} – ${snapshot.weekEnd}</td></tr><tr><td style="padding:20px 20px 8px"><strong>${t("本周运营概览","Weekly Operations Overview")}</strong><table width="100%" cellspacing="6"><tr>${cells}</tr></table></td></tr>${keyProgressBlock}<tr><td style="padding:8px 20px"><strong>${t("本周重点机会 Top 5","Top 5 Key Opportunities")}</strong></td></tr>${projects}${internalSections}<tr><td style="padding:24px;font:11px Arial;color:#71848a">IRAQ MTL · ${audience==="internal"?"Confidential · Huawei Internal Use":"Partner-safe edition"}</td></tr></table></body></html>`;
- },[snapshot,audience,language,metrics]);
- const refreshHistory=async()=>{try{setHistory(await getWeeklyReportHistory())}catch{}};
- const openHistory=async(id:string)=>{try{const result=await getWeeklyReportSnapshotById(id);setSnapshot({...result.snapshot,keyProgress:result.snapshot.keyProgress||"",progressNotes:result.snapshot.progressNotes||"",nextSteps:result.snapshot.nextSteps||"",keyRisksHelp:result.snapshot.keyRisksHelp||"",topOpportunities:result.snapshot.topOpportunities.map(x=>({...x,solution:x.solution||"",coreJudgment:x.coreJudgment||"",owner:x.owner||""}))});setAudience(result.audience);setLanguage(result.language);setWeekStart(result.snapshot.weekStart);setWeekEnd(result.snapshot.weekEnd);onToast(t("已加载历史周报","Historical report loaded"))}catch(e){onToast(e instanceof Error?e.message:"Unable to load report")}};
- const generate=async()=>{setBusy(true);try{setSnapshot(await getWeeklyReportSnapshot(weekStart,weekEnd,audience,language));onToast(t("已从 D1 更新周报","Report refreshed from D1"));void refreshHistory()}catch(e){onToast(e instanceof Error?e.message:"Report generation failed")}finally{setBusy(false)}};
- const download=()=>{if(!html)return;const u=URL.createObjectURL(new Blob([html],{type:"text/html;charset=utf-8"}));const a=document.createElement("a");a.href=u;a.download=`iraq-mtl-weekly-report-${weekStart}-${audience}.html`;a.click();URL.revokeObjectURL(u)};
- const copy=async()=>{if(!html)return;try{const d=new DOMParser().parseFromString(html,"text/html");await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([d.body.innerHTML],{type:"text/html"}),"text/plain":new Blob([d.body.innerText],{type:"text/plain"})})]);onToast(t("已复制，可粘贴到 Outlook","Copied for Outlook"))}catch{await navigator.clipboard.writeText(html);onToast(t("已复制 HTML 源码","HTML source copied"))}};
- const archive=async()=>{if(!snapshot)return;setSaving(true);try{await saveWeeklyReportSnapshot({weekStart,weekEnd,audience,language,content:snapshot});onToast(t("已归档当前编辑版本","Edited report archived"));void refreshHistory()}catch(e){onToast(e instanceof Error?e.message:"Archive failed")}finally{setSaving(false)}};
- const send=async()=>{if(!snapshot||!recipients.trim())return;setSending(true);try{await sendWeeklyReport({weekStart,weekEnd,audience,language,recipients,content:snapshot});onToast(t("已发送当前编辑版本","Edited report email sent"));setRecipients("");void refreshHistory()}catch(e){onToast(e instanceof Error?e.message:"Email failed")}finally{setSending(false)}};
- return <section className="workspace-view weekly-report-view">
-  <div className="view-intro"><div><span className="section-kicker">WEEKLY OPERATIONS REPORT</span><h1>{t("伊拉克市场机会运营周报","Iraq Market Opportunity Weekly Report")}</h1><p>{t("机会库、关键项目、邮件推送与伙伴响应的每周经营简报。","Weekly summary of opportunities, key projects, email distribution and partner responses.")}</p></div><button className="primary" disabled={busy} onClick={generate}>{busy?"…":t("生成 / 刷新周报","Generate / Refresh")}</button></div>
-  <div className="weekly-report-controls"><label>{t("报告周期","Reporting period")}<div><input type="date" value={weekStart} onChange={e=>setWeekStart(e.target.value)}/><span>—</span><input type="date" value={weekEnd} onChange={e=>setWeekEnd(e.target.value)}/></div></label><label>{t("版本","Edition")}<select value={audience} onChange={e=>{setAudience(e.target.value as "internal"|"partner");setSnapshot(null)}}><option value="internal">{t("华为内部版","Internal")}</option><option value="partner">{t("伙伴安全版","Partner-safe")}</option></select></label><label>{t("语言","Language")}<select value={language} onChange={e=>setLanguage(e.target.value as "zh"|"en")}><option value="zh">中文</option><option value="en">English</option></select></label></div>
-  {snapshot?<div className="weekly-report-paper"><header><span>IRAQ MTL · OPPORTUNITY COMPASS</span><h2>{t("伊拉克市场机会运营周报","Iraq Market Opportunity Weekly Report")}</h2><p>{snapshot.weekStart} — {snapshot.weekEnd}</p></header><h3 className="weekly-report-section-title">{t("本周运营总览","Weekly Operations Overview")}</h3><div className="weekly-report-metrics">{metrics.map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
-   {audience==="internal"&&<section className="weekly-report-text-section"><h3 className="weekly-report-section-title">{t("本周关键进展","Key Progress This Week")}</h3><textarea className="weekly-report-editor weekly-report-editor-compact" value={snapshot.keyProgress||""} onChange={e=>setSnapshot(current=>current?{...current,keyProgress:e.target.value}:current)} placeholder={t("填写本周最重要的业务突破、客户沟通成果、项目里程碑及关键变化……","Summarize major business wins, customer engagement outcomes, project milestones and key changes this week…")}/></section>}
-   <h3 className="weekly-report-section-title">{t("本周重点机会 Top 5","Top 5 Key Opportunities")}</h3><div className="weekly-report-top5">{Array.from({length:5},(_,i)=>snapshot.topOpportunities[i]||({id:"",title:"",country:"",industry:"",stage:"",summary:"",solution:"",coreJudgment:"",owner:""})).map((x,i)=><article key={i}><div className="weekly-report-rank">{String(i+1).padStart(2,"0")}</div><div className="weekly-report-opportunity-content"><label className="weekly-report-edit-field"><span>{t("搜索并选择机会点","Search and select an opportunity")}</span><input value={searchQueries[i]||""} onChange={e=>void searchTop5(i,e.target.value)} placeholder={t("输入项目名称、国家、行业或机会编号（至少2个字符）","Search title, country, industry or ID (2+ characters)")}/></label>{searchingSlot===i&&<small>{t("正在搜索…","Searching…")}</small>}{(searchResults[i]||[]).length>0&&<div className="weekly-report-search-results">{searchResults[i].map((result:any)=><button type="button" key={result.id} onClick={()=>selectTop5(i,result)}><b>{result.title}</b><small>{result.country} · {result.industry} · {result.stage} · {result.priority} · {result.score}</small></button>)}</div>}{x.id?<><div className="weekly-report-selected-opportunity"><b>{x.title}</b><span className="weekly-report-owner-line">{t("责任人","Owner")}：{x.owner||t("待指定","Unassigned")}</span><div className="weekly-report-key-meta"><span>{t("截止日期","Deadline")}：{x.deadline||t("待公布","TBD")}</span>{x.score!==undefined&&<span>{t("评分","Score")}：{x.score}/100</span>}</div><div className="weekly-report-analysis-block solution"><label htmlFor={`weekly-solution-${i}`}>{t("华为匹配方案（可编辑）","Huawei Solution Match (editable)")}</label><textarea id={`weekly-solution-${i}`} className="weekly-report-analysis-editor" value={x.solution||""} onChange={e=>setSnapshot(current=>current?{...current,topOpportunities:current.topOpportunities.map((item,index)=>index===i?{...item,solution:e.target.value}:item)}:current)} placeholder={t("填写或修改华为匹配方案……","Enter or edit the Huawei solution match…")}/></div><div className="weekly-report-analysis-block judgment"><label htmlFor={`weekly-judgment-${i}`}>{t("核心判断（可编辑）","Core Judgment (editable)")}</label><textarea id={`weekly-judgment-${i}`} className="weekly-report-analysis-editor" value={x.coreJudgment||""} onChange={e=>setSnapshot(current=>current?{...current,topOpportunities:current.topOpportunities.map((item,index)=>index===i?{...item,coreJudgment:e.target.value}:item)}:current)} placeholder={t("填写或修改核心判断……","Enter or edit the core judgment…")}/></div><button type="button" className="weekly-report-clear-selection" onClick={()=>clearTop5(i)}>{t("移除此机会点","Remove selection")}</button></div><label>{t("责任人（手动填写）","Owner (manual input)")}<input value={x.owner||""} onChange={e=>setSnapshot(current=>current?{...current,topOpportunities:current.topOpportunities.map((item,index)=>index===i?{...item,owner:e.target.value}:item)}:current)} placeholder={t("输入华为侧责任人姓名","Enter Huawei owner name")}/></label></>:<small className="weekly-report-empty-slot">{t("尚未选择机会点。可搜索后自动带入对应分析信息。","No opportunity selected. Search to link its saved analysis.")}</small>}</div></article>)}</div>
-   {audience==="internal"&&<><h3 className="weekly-report-section-title">{t("下一步计划","Next Steps")}</h3><textarea className="weekly-report-editor" value={snapshot.nextSteps||""} onChange={e=>setSnapshot(current=>current?{...current,nextSteps:e.target.value}:current)} placeholder={t("手动填写下周重点动作、责任团队、计划完成时间及需要协调的事项……","Write next week's actions, owners, target dates and required support…")}/><h3 className="weekly-report-section-title weekly-report-risk-title">{t("关键风险求助","Key Risks & Support Needed")}</h3><textarea className="weekly-report-editor weekly-report-risk-editor" value={snapshot.keyRisksHelp||""} onChange={e=>setSnapshot(current=>current?{...current,keyRisksHelp:e.target.value}:current)} placeholder={t("填写当前面临的关键风险、影响、需要管理层或跨团队协调的事项，以及希望获得的具体支持……","Describe key risks, business impact, escalations or cross-team dependencies, and the specific support required…")}/></>}
-   <footer>{audience==="internal"?"Confidential · Huawei Internal Use":"Partner-safe edition"} · IRAQ MTL</footer></div>:<div className="empty-state"><strong>{t("尚未生成周报","No report generated")}</strong><p>{t("选择周期与版本后生成真实数据周报。","Select the period and edition to generate a data-backed report.")}</p></div>}
-  <div className="weekly-report-actions"><button disabled={!snapshot} onClick={download}>↓ {t("下载 HTML 源文件","Download HTML")}</button><button disabled={!snapshot} onClick={copy}>▣ {t("复制到 Outlook","Copy for Outlook")}</button><button disabled={!snapshot||saving} onClick={archive}>▤ {saving?"…":t("保存当前编辑内容","Save edited report")}</button></div>
-  <div className="weekly-report-send"><div><h3>{t("一键邮件推送","Email distribution")}</h3><p>{audience==="internal"?t("内部版仅允许华为邮箱；发送内容将包含当前手工编辑。","Internal reports only go to Huawei email addresses; current edits will be included."):t("伙伴版仅包含已审核且允许伙伴查看的机会。","Partner edition contains only approved partner-visible opportunities.")}</p></div><textarea value={recipients} onChange={e=>setRecipients(e.target.value)} placeholder={t("收件人邮箱，多个地址用逗号分隔","Recipients, comma-separated")}/><button className="primary" disabled={!snapshot||!emailReady||sending} onClick={send}>{sending?"…":t("发送周报","Send report")}</button>{!emailReady&&<small>{t("邮件服务未配置","Email service not configured")}</small>}</div>
-  <div className="weekly-report-history"><div><h3>{t("历史周报","Report history")}</h3><button onClick={refreshHistory}>{t("刷新","Refresh")}</button></div>{history.map(x=><article key={x.id}><div><b>{x.weekStart} – {x.weekEnd}</b><small>{x.audience} · {x.language.toUpperCase()} · {x.sendStatus}</small></div><button onClick={()=>openHistory(x.id)}>{t("查看 / 导出","View / Export")}</button></article>)}</div>
- </section>
+  const exportReport = async () => {
+    if (!snapshot) return;
+    try {
+      const current =
+        audience === "partner"
+          ? await getWeeklyReportSnapshot(weekStart, weekEnd, audience, language, snapshot)
+          : snapshot;
+      return renderReport(current, audience, language);
+    } catch {
+      onToast(t("导出失败，请重新生成并核对所选机会", "Refresh and review the selection before exporting"));
+    }
+  };
+  const [historyError, setHistoryError] = useState(false);
+  const refreshHistory = async () => {
+    try {
+      setHistory(await getWeeklyReportHistory());
+      setHistoryError(false);
+    } catch {
+      setHistoryError(true);
+      onToast(t("周报历史加载失败", "Unable to load history"));
+    }
+  };
+  useEffect(() => {
+    let active = true;
+    getWeeklyReportHistory()
+      .then((rows) => {
+        if (active) setHistory(rows);
+      })
+      .catch(() => {
+        if (active) setHistoryError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const openHistory = async (id: string) => {
+    reset();
+    const version = request.current;
+    try {
+      const result = await getWeeklyReportSnapshotById(id);
+      if (request.current !== version) return;
+      setSnapshot({
+        ...result.snapshot,
+        keyProgress: result.snapshot.keyProgress || "",
+        progressNotes: result.snapshot.progressNotes || "",
+        nextSteps: result.snapshot.nextSteps || "",
+        keyRisksHelp: result.snapshot.keyRisksHelp || "",
+        topOpportunities: result.snapshot.topOpportunities.map((x) => ({
+          ...x,
+          solution: x.solution || "",
+          coreJudgment: x.coreJudgment || "",
+          owner: x.owner || "",
+        })),
+      });
+      setAudience(result.audience);
+      setLanguage(result.language);
+      setWeekStart(result.snapshot.weekStart);
+      setWeekEnd(result.snapshot.weekEnd);
+      onToast(t("已加载历史周报", "Historical report loaded"));
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : "Unable to load report");
+    }
+  };
+  const generate = async () => {
+    const version = ++request.current;
+    setBusy(true);
+    try {
+      const result = await getWeeklyReportSnapshot(weekStart, weekEnd, audience, language);
+      if (request.current !== version) return;
+      setSnapshot(result);
+      setSearchQueries({});
+      setSearchResults({});
+      onToast(t("已从 D1 更新周报", "Report refreshed from D1"));
+      void refreshHistory();
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : "Report generation failed");
+    } finally {
+      if (request.current === version) setBusy(false);
+    }
+  };
+  const download = async () => {
+    const message = await exportReport();
+    if (!message) return;
+    const u = URL.createObjectURL(new Blob([message.html], { type: "text/html;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = u;
+    a.download = ["iraq-mtl-weekly-report", weekStart, audience, language].join("-") + ".html";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 30000);
+  };
+  const copy = async () => {
+    const message = await exportReport();
+    if (!message) return;
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/html": new Blob([message.html], { type: "text/html" }),
+          "text/plain": new Blob([message.text], { type: "text/plain" }),
+        }),
+      ]);
+      onToast(t("已复制，可粘贴到 Outlook", "Copied for Outlook"));
+    } catch {
+      try {
+        await navigator.clipboard.writeText(message.text);
+        onToast(t("已复制纯文本", "Copied as plain text"));
+      } catch {
+        onToast(t("请下载 HTML 文件", "Please download the HTML file"));
+      }
+    }
+  };
+  const archive = async () => {
+    if (!snapshot) return;
+    setSaving(true);
+    try {
+      await saveWeeklyReportSnapshot({ weekStart, weekEnd, audience, language, content: snapshot });
+      onToast(t("已归档当前编辑版本", "Edited report archived"));
+      void refreshHistory();
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : "Archive failed");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const send = async () => {
+    if (!snapshot || !recipients.trim()) return;
+    setSending(true);
+    try {
+      const result = await sendWeeklyReport({
+        weekStart,
+        weekEnd,
+        audience,
+        language,
+        recipients,
+        content: snapshot,
+      });
+      if (!result.ok) {
+        setRecipients(result.failedRecipients.join(", "));
+        onToast(t("未全部发送，已保留失败地址供重试", "Only failed addresses are left for retry"));
+        void refreshHistory();
+        return;
+      }
+      onToast(t("已发送当前编辑版本", "Edited report email sent"));
+      setRecipients("");
+      void refreshHistory();
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : "Email failed");
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <section className="workspace-view weekly-report-view">
+      <div className="view-intro">
+        <div>
+          <span className="section-kicker">WEEKLY OPERATIONS REPORT</span>
+          <h1>{t("伊拉克市场机会运营周报", "Iraq Market Opportunity Weekly Report")}</h1>
+          <p>
+            {t(
+              "机会库、关键项目、邮件推送与伙伴响应的每周经营简报。",
+              "Weekly summary of opportunities, key projects, email distribution and partner responses.",
+            )}
+          </p>
+        </div>
+        <button className="primary" disabled={busy} onClick={generate}>
+          {busy ? "…" : t("生成 / 刷新周报", "Generate / Refresh")}
+        </button>
+      </div>
+      <div className="weekly-report-controls">
+        <label>
+          {t("报告周期", "Reporting period")}
+          <div>
+            <input
+              type="date"
+              value={weekStart}
+              onChange={(e) => {
+                reset();
+                setWeekStart(e.target.value);
+              }}
+            />
+            <span>—</span>
+            <input
+              type="date"
+              value={weekEnd}
+              onChange={(e) => {
+                reset();
+                setWeekEnd(e.target.value);
+              }}
+            />
+          </div>
+        </label>
+        <label>
+          {t("版本", "Edition")}
+          <select
+            value={audience}
+            onChange={(e) => {
+              reset();
+              setAudience(e.target.value as "internal" | "partner");
+            }}
+          >
+            <option value="internal">{t("华为内部版", "Internal")}</option>
+            <option value="partner">{t("伙伴安全版", "Partner-safe")}</option>
+          </select>
+        </label>
+        <label>
+          {t("语言", "Language")}
+          <select
+            value={language}
+            onChange={(e) => {
+              reset();
+              setLanguage(e.target.value as "zh" | "en");
+            }}
+          >
+            <option value="zh">中文</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+      </div>
+      {snapshot ? (
+        <div className="weekly-report-paper">
+          <header>
+            <span>IRAQ MTL · OPPORTUNITY COMPASS</span>
+            <h2>{t("伊拉克市场机会运营周报", "Iraq Market Opportunity Weekly Report")}</h2>
+            <p>
+              {snapshot.weekStart} — {snapshot.weekEnd}
+            </p>
+          </header>
+          <h3 className="weekly-report-section-title">{t("本周运营总览", "Weekly Operations Overview")}</h3>
+          <div className="weekly-report-metrics">
+            {metrics.map(([label, value]) => (
+              <div key={label}>
+                <small>{label}</small>
+                <strong>{value}</strong>
+              </div>
+            ))}
+          </div>
+          {audience === "internal" && (
+            <section className="weekly-report-text-section">
+              <h3 className="weekly-report-section-title">{t("本周关键进展", "Key Progress This Week")}</h3>
+              <textarea
+                className="weekly-report-editor weekly-report-editor-compact"
+                value={snapshot.keyProgress || ""}
+                onChange={(e) =>
+                  setSnapshot((current) => (current ? { ...current, keyProgress: e.target.value } : current))
+                }
+                placeholder={t(
+                  "填写本周最重要的业务突破、客户沟通成果、项目里程碑及关键变化……",
+                  "Summarize major business wins, customer engagement outcomes, project milestones and key changes this week…",
+                )}
+              />
+            </section>
+          )}
+          <h3 className="weekly-report-section-title">{t("本周重点机会 Top 5", "Top 5 Key Opportunities")}</h3>
+          <div className="weekly-report-top5">
+            {Array.from(
+              { length: 5 },
+              (_, i) =>
+                snapshot.topOpportunities[i] || {
+                  id: "",
+                  title: "",
+                  country: "",
+                  industry: "",
+                  stage: "",
+                  summary: "",
+                  solution: "",
+                  coreJudgment: "",
+                  owner: "",
+                },
+            ).map((x, i) => (
+              <article key={i}>
+                <div className="weekly-report-rank">{String(i + 1).padStart(2, "0")}</div>
+                <div className="weekly-report-opportunity-content">
+                  <label className="weekly-report-edit-field">
+                    <span>{t("搜索并选择机会点", "Search and select an opportunity")}</span>
+                    <input
+                      value={searchQueries[i] || ""}
+                      onChange={(e) => void searchTop5(i, e.target.value)}
+                      placeholder={t(
+                        "输入项目名称、国家、行业或机会编号（至少2个字符）",
+                        "Search title, country, industry or ID (2+ characters)",
+                      )}
+                    />
+                  </label>
+                  {searchingSlot === i && <small>{t("正在搜索…", "Searching…")}</small>}
+                  {(searchResults[i] || []).length > 0 && (
+                    <div className="weekly-report-search-results">
+                      {searchResults[i].map((result: Project) => (
+                        <button type="button" key={result.id} onClick={() => selectTop5(i, result)}>
+                          <b>{result.title}</b>
+                          <small>
+                            {result.country} · {result.industry} · {result.stage} · {result.priority} ·{" "}
+                            {result.score}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {x.id ? (
+                    <>
+                      <div className="weekly-report-selected-opportunity">
+                        <b>{x.title}</b>
+                        {audience === "internal" && (
+                          <span className="weekly-report-owner-line">
+                            {t("责任人", "Owner")}：{x.owner || t("待指定", "Unassigned")}
+                          </span>
+                        )}
+                        <div className="weekly-report-key-meta">
+                          <span>
+                            {t("截止日期", "Deadline")}：{x.deadline || t("待公布", "TBD")}
+                          </span>
+                          {audience === "internal" && x.score !== undefined && (
+                            <span>
+                              {t("评分", "Score")}：{x.score}/100
+                            </span>
+                          )}
+                        </div>
+                        <div className="weekly-report-analysis-block solution">
+                          <label htmlFor={`weekly-solution-${i}`}>
+                            {audience === "partner"
+                              ? t("华为匹配方案", "Huawei solutions")
+                              : t("华为匹配方案（可编辑）", "Huawei Solution Match (editable)")}
+                          </label>
+                          <textarea
+                            id={`weekly-solution-${i}`}
+                            readOnly={audience === "partner"}
+                            className="weekly-report-analysis-editor"
+                            value={x.solution || ""}
+                            onChange={(e) =>
+                              setSnapshot((current) =>
+                                current
+                                  ? {
+                                      ...current,
+                                      topOpportunities: current.topOpportunities.map((item, index) =>
+                                        index === i ? { ...item, solution: e.target.value } : item,
+                                      ),
+                                    }
+                                  : current,
+                              )
+                            }
+                            placeholder={t("填写或修改华为匹配方案……", "Enter or edit the Huawei solution match…")}
+                          />
+                        </div>
+                        <div className="weekly-report-analysis-block judgment">
+                          <label htmlFor={`weekly-judgment-${i}`}>
+                            {audience === "partner"
+                              ? t("伙伴协同建议", "Partner guidance")
+                              : t("核心判断（可编辑）", "Core Judgment (editable)")}
+                          </label>
+                          <textarea
+                            id={`weekly-judgment-${i}`}
+                            readOnly={audience === "partner"}
+                            className="weekly-report-analysis-editor"
+                            value={x.coreJudgment || ""}
+                            onChange={(e) =>
+                              setSnapshot((current) =>
+                                current
+                                  ? {
+                                      ...current,
+                                      topOpportunities: current.topOpportunities.map((item, index) =>
+                                        index === i ? { ...item, coreJudgment: e.target.value } : item,
+                                      ),
+                                    }
+                                  : current,
+                              )
+                            }
+                            placeholder={t("填写或修改核心判断……", "Enter or edit the core judgment…")}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="weekly-report-clear-selection"
+                          onClick={() => clearTop5(i)}
+                        >
+                          {t("移除此机会点", "Remove selection")}
+                        </button>
+                      </div>
+                      {audience === "internal" && (
+                        <label>
+                          {t("责任人（手动填写）", "Owner (manual input)")}
+                          <input
+                            value={x.owner || ""}
+                            onChange={(e) =>
+                              setSnapshot((current) =>
+                                current
+                                  ? {
+                                      ...current,
+                                      topOpportunities: current.topOpportunities.map((item, index) =>
+                                        index === i ? { ...item, owner: e.target.value } : item,
+                                      ),
+                                    }
+                                  : current,
+                              )
+                            }
+                            placeholder={t("输入华为侧责任人姓名", "Enter Huawei owner name")}
+                          />
+                        </label>
+                      )}
+                    </>
+                  ) : (
+                    <small className="weekly-report-empty-slot">
+                      {t(
+                        "尚未选择机会点。可搜索后自动带入对应分析信息。",
+                        "No opportunity selected. Search to link its saved analysis.",
+                      )}
+                    </small>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+          {audience === "internal" && (
+            <>
+              <h3 className="weekly-report-section-title">{t("下一步计划", "Next Steps")}</h3>
+              <textarea
+                className="weekly-report-editor"
+                value={snapshot.nextSteps || ""}
+                onChange={(e) =>
+                  setSnapshot((current) => (current ? { ...current, nextSteps: e.target.value } : current))
+                }
+                placeholder={t(
+                  "手动填写下周重点动作、责任团队、计划完成时间及需要协调的事项……",
+                  "Write next week's actions, owners, target dates and required support…",
+                )}
+              />
+              <h3 className="weekly-report-section-title weekly-report-risk-title">
+                {t("关键风险求助", "Key Risks & Support Needed")}
+              </h3>
+              <textarea
+                className="weekly-report-editor weekly-report-risk-editor"
+                value={snapshot.keyRisksHelp || ""}
+                onChange={(e) =>
+                  setSnapshot((current) => (current ? { ...current, keyRisksHelp: e.target.value } : current))
+                }
+                placeholder={t(
+                  "填写当前面临的关键风险、影响、需要管理层或跨团队协调的事项，以及希望获得的具体支持……",
+                  "Describe key risks, business impact, escalations or cross-team dependencies, and the specific support required…",
+                )}
+              />
+            </>
+          )}
+          <footer>
+            {audience === "internal" ? "Confidential · Huawei Internal Use" : "Partner-safe edition"} · IRAQ MTL
+          </footer>
+        </div>
+      ) : (
+        <div className="empty-state">
+          <strong>{t("尚未生成周报", "No report generated")}</strong>
+          <p>
+            {t(
+              "选择周期与版本后生成真实数据周报。",
+              "Select the period and edition to generate a data-backed report.",
+            )}
+          </p>
+        </div>
+      )}
+      <div className="weekly-report-actions">
+        <button disabled={!snapshot} onClick={download}>
+          ↓ {t("下载 HTML 源文件", "Download HTML")}
+        </button>
+        <button disabled={!snapshot} onClick={copy}>
+          ▣ {t("复制到 Outlook", "Copy for Outlook")}
+        </button>
+        <button disabled={!snapshot || saving} onClick={archive}>
+          ▤ {saving ? "…" : t("保存当前编辑内容", "Save edited report")}
+        </button>
+      </div>
+      <div className="weekly-report-send">
+        <div>
+          <h3>{t("一键邮件推送", "Email distribution")}</h3>
+          <p>
+            {audience === "internal"
+              ? t(
+                  "内部版仅允许华为邮箱；发送内容将包含当前手工编辑。",
+                  "Internal reports only go to Huawei email addresses; current edits will be included.",
+                )
+              : t(
+                  "伙伴版仅使用获准外发的项目字段，逐个邮箱发送。",
+                  "Only approved project fields are included. Each recipient gets a separate message.",
+                )}
+          </p>
+        </div>
+        <textarea
+          value={recipients}
+          onChange={(e) => setRecipients(e.target.value)}
+          placeholder={t("收件人邮箱，多个地址用逗号分隔", "Recipients, comma-separated")}
+        />
+        <button className="primary" disabled={!snapshot || !emailReady || sending} onClick={send}>
+          {sending ? "…" : t("发送周报", "Send report")}
+        </button>
+        {!emailReady && <small>{t("邮件服务未配置", "Email service not configured")}</small>}
+      </div>
+      <div className="weekly-report-history">
+        <div>
+          <h3>{t("历史周报", "Report history")}</h3>
+          <button onClick={refreshHistory}>{t("刷新", "Refresh")}</button>
+        </div>
+        {historyError && <p role="alert">{t("历史加载失败，请重试", "Unable to load history. Retry.")}</p>}
+        {history.map((x) => (
+          <article key={x.id}>
+            <div>
+              <b>
+                {x.weekStart} – {x.weekEnd}
+              </b>
+              <small>
+                {x.audience} · {x.language.toUpperCase()} · {x.sendStatus}
+              </small>
+            </div>
+            <button onClick={() => openHistory(x.id)}>{t("查看 / 导出", "View / Export")}</button>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
 }

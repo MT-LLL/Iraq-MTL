@@ -19,7 +19,7 @@ export type ResponseTemplateContext = {
 
 export const MAX_RESPONSE_TEMPLATE_ROWS = 499;
 export const FIXED_RESPONSE_TACTIC_CODE = "01MEAIQ26A6M01O";
-const RESPONSE_TEMPLATE_WORKBOOK_URL = "/templates/response-import-template-202605.xlsx";
+const RESPONSE_TEMPLATE_WORKBOOK_URL = "/api/response-template";
 
 export const responseTemplateHeaders = [
   "Last Name",
@@ -277,7 +277,7 @@ export function inferTemplateIndustry(item: Opportunity) {
 
 export function inferPreferredProducts(item: Opportunity) {
   const text = item.solutions.map(solution => `${solution.domain} ${solution.name}`).join(" ");
-  const matched = [
+  const rules: Array<[RegExp, string]> = [
     [/CloudEngine|交换|园区|数据通信|Datacom/i, "Network Switches"],
     [/NetEngine|路由|WAN|Router/i, "Routers"],
     [/AirEngine|WLAN|Wi-?Fi/i, "WLAN"],
@@ -293,7 +293,8 @@ export function inferPreferredProducts(item: Opportunity) {
     [/华为云|Huawei Cloud|Cloud Stack|云/i, "Huawei Cloud"],
     [/数据中心|Data Center|DC/i, "Data Center"],
     [/数字能源|Digital Energy|站点|Site/i, "Digital Site"],
-  ].find(([pattern]) => pattern.test(text));
+  ];
+  const matched = rules.find(([pattern]) => pattern.test(text));
   return pickAllowed(matched?.[1] as string | undefined, responseTemplateDropdowns.preferredProducts, "Others");
 }
 
@@ -561,7 +562,7 @@ function removeSampleHyperlinkRelationships(relsXml: string) {
 }
 
 async function loadTemplateWorkbook() {
-  const response = await fetch(RESPONSE_TEMPLATE_WORKBOOK_URL);
+  const response = await fetch(RESPONSE_TEMPLATE_WORKBOOK_URL, { cache: "no-store" });
   if (!response.ok) throw new Error(`Cannot load Response Import Template 202605.xlsx (${response.status})`);
   return new Uint8Array(await response.arrayBuffer());
 }
@@ -580,5 +581,5 @@ export async function createResponseTemplateXlsx(items: Opportunity[], context: 
   if (workbook[sheetRelsPath]) {
     workbook[sheetRelsPath] = strToU8(removeSampleHyperlinkRelationships(strFromU8(workbook[sheetRelsPath])));
   }
-  return new Blob([zipSync(workbook)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  return new Blob([new Uint8Array(zipSync(workbook))], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }

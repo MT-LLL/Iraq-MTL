@@ -1,4 +1,3 @@
-import { meedContactDirectory } from "./meed-contacts";
 import { autoReleaseUpdate } from "./generated-release-note";
 
 export type Priority = "P0" | "P1" | "P2" | "WATCH";
@@ -176,11 +175,11 @@ export const huaweiOfficialSolutionCatalog: HuaweiOfficialSolutionCatalogItem[] 
 ];
 
 export const partnerDirectory: PartnerDirectoryEntry[] = [
-  { id: "PT-IQ-001", name: "Mesopotamia Digital Systems", country: "伊拉克", email: "opportunities@mds.example", phone: "+964 770 000 4101", tier: "核心", manager: "李辉", managerInitials: "LH", managerEmail: "lihui302@huawei.com" },
-  { id: "PT-IQ-002", name: "Baghdad Technology Systems", country: "伊拉克", email: "bid@bts.example", phone: "+964 780 000 2732", tier: "优选", manager: "李辉", managerInitials: "LH", managerEmail: "lihui302@huawei.com" },
-  { id: "PT-IQ-003", name: "Tigris Smart Infrastructure", country: "伊拉克", email: "sales@tigris-si.example", phone: "+964 750 000 6854", tier: "认证", manager: "李辉", managerInitials: "LH", managerEmail: "lihui302@huawei.com" },
-  { id: "PT-LB-001", name: "Levant Smart Systems", country: "黎巴嫩", email: "opportunity@levant-smart.example", phone: "+961 70 000 392", tier: "优选", manager: "李辉", managerInitials: "LH", managerEmail: "lihui302@huawei.com" },
-  { id: "PT-JO-001", name: "Jordan Digital Alliance", country: "约旦", email: "partner@jda.example", phone: "+962 79 000 8421", tier: "认证", manager: "李辉", managerInitials: "LH", managerEmail: "lihui302@huawei.com" },
+  { id: "PT-IQ-001", name: "Mesopotamia Digital Systems", country: "伊拉克", email: "opportunities@mds.example", phone: "+964 770 000 4101", tier: "核心", manager: "待配置 / Unassigned", managerInitials: "—", managerEmail: "" },
+  { id: "PT-IQ-002", name: "Baghdad Technology Systems", country: "伊拉克", email: "bid@bts.example", phone: "+964 780 000 2732", tier: "优选", manager: "待配置 / Unassigned", managerInitials: "—", managerEmail: "" },
+  { id: "PT-IQ-003", name: "Tigris Smart Infrastructure", country: "伊拉克", email: "sales@tigris-si.example", phone: "+964 750 000 6854", tier: "认证", manager: "待配置 / Unassigned", managerInitials: "—", managerEmail: "" },
+  { id: "PT-LB-001", name: "Levant Smart Systems", country: "黎巴嫩", email: "opportunity@levant-smart.example", phone: "+961 70 000 392", tier: "优选", manager: "待配置 / Unassigned", managerInitials: "—", managerEmail: "" },
+  { id: "PT-JO-001", name: "Jordan Digital Alliance", country: "约旦", email: "partner@jda.example", phone: "+962 79 000 8421", tier: "认证", manager: "待配置 / Unassigned", managerInitials: "—", managerEmail: "" },
 ];
 
 export const marketingContentLibrary: MarketingContent[] = [
@@ -193,7 +192,7 @@ export const marketingContentLibrary: MarketingContent[] = [
     industry: "政府 / 油气 / 电力 / 交通",
     audience: "partner",
     status: "ready",
-    owner: "赵文君",
+    owner: "MSSD Marketing Team",
     source: "机会雷达自动生成",
     updated: "2026-09-05",
     summary: "面向伙伴输出脱敏后的重点机会摘要、公开里程碑、采购入口、方案方向和7天反馈动作。",
@@ -269,7 +268,7 @@ export const industryDispatchDirectory: IndustryDispatchOwner[] = [
   { id: "DISP-HEALTH-MIN", industry: "Healthcare", role: "system_minister", roleLabel: "医疗系统部长", name: "Zhou Ning", email: "health.system@huawei.example", phone: "+962 79 120 0802", coverage: "医疗行业重点项目复核与资源协调", slaHours: 48 },
   { id: "DISP-MECH-SM", industry: "Machinery & Electronic", role: "solution_manager", roleLabel: "机械电子解决方案经理", name: "George Haddad", email: "machinery-electronic.solution@huawei.example", phone: "+961 70 120 1201", coverage: "制造、园区、工业网络、边缘计算、ICT设备类采购", slaHours: 24 },
   { id: "DISP-MECH-MIN", industry: "Machinery & Electronic", role: "system_minister", roleLabel: "机械电子系统部长", name: "Gao Feng", email: "machinery-electronic.system@huawei.example", phone: "+961 70 120 1202", coverage: "制造与电子行业资源协调", slaHours: 48 },
-  { id: "DISP-OIL-SM", industry: "Oil & Gas", role: "solution_manager", roleLabel: "油气解决方案经理", name: "Khalaf Al Sabah", email: "oilgas.solution@huawei.example", phone: "+964 780 120 0401", coverage: "油田专网、园区网络、边缘DC、视频与运维", slaHours: 24 },
+  { id: "DISP-OIL-SM", industry: "Oil & Gas", role: "solution_manager", roleLabel: "油气解决方案经理", name: "Oil & Gas Solutions", email: "oilgas.solution@huawei.example", phone: "+964 780 120 0401", coverage: "油田专网、园区网络、边缘DC、视频与运维", slaHours: 24 },
   { id: "DISP-OIL-MIN", industry: "Oil & Gas", role: "system_minister", roleLabel: "油气系统部长", name: "Li Jian", email: "oilgas.system@huawei.example", phone: "+964 780 120 0402", coverage: "油气行业客户群与EPC进入路径", slaHours: 48 },
   { id: "DISP-RAIL-SM", industry: "Railway", role: "solution_manager", roleLabel: "铁路解决方案经理", name: "Ahmed Al-Samarrai", email: "railway.solution@huawei.example", phone: "+964 770 120 0601", coverage: "轨交通信、承载网络、站点云与运维", slaHours: 24 },
   { id: "DISP-RAIL-MIN", industry: "Railway", role: "system_minister", roleLabel: "铁路系统部长", name: "Sun Hao", email: "railway.system@huawei.example", phone: "+964 770 120 0602", coverage: "铁路行业经营与跨产品资源协调", slaHours: 48 },
@@ -314,6 +313,7 @@ export type Opportunity = {
   title: string;
   titleEn: string;
   country: Country;
+  partnerShareable?: boolean;
   city: string;
   industry: string;
   stage: string;
@@ -1044,9 +1044,7 @@ const officialContactsFor = (item: Opportunity) => {
 };
 
 const attachContacts = (item: Opportunity): Opportunity => {
-  const meedContacts = meedContactDirectory[item.id as keyof typeof meedContactDirectory] as readonly OpportunityContact[] | undefined;
-  const officialContacts = officialContactsFor(item);
-  const contacts = [...(meedContacts ?? []), ...officialContacts];
+  const contacts = officialContactsFor(item);
   return contacts.length ? { ...item, contacts } : item;
 };
 

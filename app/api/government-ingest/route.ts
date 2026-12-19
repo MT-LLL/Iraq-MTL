@@ -1,3 +1,4 @@
+import { savedRanking } from "../../saved-ranking";
 import { env } from "cloudflare:workers";
 type RecordItem = { id?: string; sourceName?: string; country?: string; title?: string; url?: string; text?: string; isIctRelevant?: boolean; projectNumber?: string[]; amounts?: {value:string;currency?:string;context?:string;sourceCurrency?:string|null;sourceAmount?:number|null;unit?:string|null;usdEquivalentM?:number|null;fxRate?:number|null;fxRateDate?:string|null;fxRateSource?:string|null}[]; deadline?: string; contacts?: {emails?:string[];phones?:string[];contactLines?:string[]}; scope?:string[]; description?:string[]; detailFetched?:boolean; detailError?:string };
 type Payload = { runId?: string; generatedAt?: string; source?: string; fxRate?: { iqdPerUsd?: number; date?: string; source?: string } | null; status?: "completed" | "partial" | "failed"; stats?: { sourceCount?: number; fetchedCandidates?: number; ictRelevant?: number }; records?: RecordItem[]; errors?: string[] };
@@ -34,8 +35,8 @@ export async function POST(request: Request) {
     let host=""; try { host=new URL(url).hostname.toLowerCase(); } catch { skipped++; continue; }
     if (!title || !/^https?:\/\//i.test(url) || !/(^|\.)gov\.iq$/.test(host)) { skipped++; continue; }
     const id=`IQGOV-${hash(url.replace(/\/$/,"").toLowerCase())}`;
-    const old=await db.prepare("SELECT id FROM opportunities WHERE id = ?").bind(id).first<{id:string}>();
-    const combined=`${title} ${excerpt}`, sc=score(combined), sourceName=clean(r.sourceName,"Iraq Government Official Website");
+    const old=await db.prepare("SELECT id, solution_matches FROM opportunities WHERE id = ?").bind(id).first<{id:string; solution_matches: string | null}>();
+    const combined=`${title} ${excerpt}`, sc=savedRanking(old?.solution_matches,score(combined)), sourceName=clean(r.sourceName,"Iraq Government Official Website");
     const convertibleAmount = (r.amounts || []).find(a => a.usdEquivalentM !== null && a.usdEquivalentM !== undefined && Number.isFinite(Number(a.usdEquivalentM)) && Number(a.usdEquivalentM) >= 0 && a.sourceCurrency);
     const projectValueUsdM = convertibleAmount ? Number(convertibleAmount.usdEquivalentM) : null;
     const amountDetails = (r.amounts || []).map(a => {

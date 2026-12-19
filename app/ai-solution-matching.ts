@@ -44,7 +44,9 @@ function normalizeSolutions(raw: unknown, catalog: HuaweiOfficialSolutionCatalog
   if (!Array.isArray(raw)) return [];
   const byId = new Map(catalog.map(item => [item.id, item]));
   const seen = new Set<string>();
-  return raw.flatMap((item: any) => {
+  return raw.flatMap((value: unknown) => {
+    if (!value || typeof value !== "object") return [];
+    const item = value as Record<string, unknown>;
     const catalogItem = byId.get(String(item?.catalogId ?? ""));
     if (!catalogItem || seen.has(catalogItem.id)) return [];
     const fit = Number(item.fit);

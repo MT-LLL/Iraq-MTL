@@ -5,6 +5,7 @@ on:
     branches: ["main"]
     paths:
       - "app/**"
+      - "worker/**"
       - "components/**"
       - "db/**"
       - "drizzle/**"
@@ -84,9 +85,12 @@ jobs:
       - name: Apply weekly operations report migration
         run: npx wrangler d1 execute mssd_mtl_prod --file=drizzle/0009_weekly_reports.sql --remote
 
+      - name: Create empty private resource store
+        run: npx wrangler d1 execute mssd_mtl_prod --file=drizzle/0010_internal_resources.sql --remote
+
       - name: Verify D1 schema
         run: |
-          npx wrangler d1 execute mssd_mtl_prod --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','opportunities','audit_logs','evidence','push_jobs','saved_views','lead_distributions','source_scan_runs','opportunity_tracking','opportunity_contacts','weekly_reports') ORDER BY name;"
+          npx wrangler d1 execute mssd_mtl_prod --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','opportunities','audit_logs','evidence','push_jobs','saved_views','lead_distributions','source_scan_runs','opportunity_tracking','opportunity_contacts','weekly_reports','internal_resources') ORDER BY name;"
           npx wrangler d1 execute mssd_mtl_prod --remote --command "PRAGMA table_info(opportunities);"
 
       - name: Deploy to Cloudflare Workers

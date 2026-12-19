@@ -1,3 +1,4 @@
+import { partnerMessage } from "./partner-message";
 import { env } from "cloudflare:workers";
 import { partnerDirectory, type Opportunity } from "./data";
 import { localText as cleanLocalizedText, opportunityBrief as buildOpportunityBrief } from "./localization";
@@ -104,6 +105,12 @@ function smsRecipients(value: string): string[] {
   }
   if (recipients.length > 20) throw new NotificationError("TOO_MANY_RECIPIENTS", "A push can contain at most 20 recipients.");
   return recipients;
+}
+
+export function checkedRecipients(channel: Channel, value: string) {
+  if (channel === "email") return [...new Set(emailRecipients(value).map(address => address.toLowerCase()))];
+  if (channel === "sms") return [...new Set(smsRecipients(value))];
+  throw new Error("INVALID_CHANNEL");
 }
 
 function escapeHtml(value: string): string {
@@ -301,6 +308,14 @@ function outlookOpportunityCard(item: Opportunity, audience: Audience, lang: Lan
 }
 
 export function buildContent(opportunities: Opportunity[], audience: Audience, actorName: string, lang: Lang, context: PushDeliveryContext = {}) {
+  if (audience === "internal") return buildInternalContent(opportunities, audience, actorName, lang, context);
+  if (audience !== "partner") throw new Error("INVALID_AUDIENCE");
+  const site = (runtimeEnv().MSSD_SITE_URL || "http://localhost:3000").trim().replace(/\/+$/, "");
+  const query = new URLSearchParams({ push: context.pushId ?? "", token: context.ackToken ?? "", lang });
+  return partnerMessage(opportunities, lang, site + "/partner-ack?" + query.toString());
+}
+
+function buildInternalContent(opportunities: Opportunity[], audience: Audience, actorName: string, lang: Lang, context: PushDeliveryContext = {}) {
   const config = runtimeEnv();
   const siteUrl = (config.MSSD_SITE_URL || "https://iraq-mtl.lihui9329.workers.dev").trim().replace(/\/+$/, "");
   const platformZh = "伊拉克代表处面向伙伴MTL营销作战平台";
@@ -410,20 +425,15 @@ export function buildContent(opportunities: Opportunity[], audience: Audience, a
     return `${index + 1}. ${brief.title} [${item.id}]\n${brief.meta}\n${tr(lang, "项目金额", "Project value")}${colon}${brief.value} · ${tr(lang, "关键节点", "Key milestone")}${colon}${brief.deadline}\n${tr(lang, "项目背景", "Project background")}${colon}${cleanLocalizedText(lang, item.summary, "To be completed")}\n${tr(lang, "GPT核心推断", "GPT core assessment")}${colon}${demand}\n${tr(lang, "GPT推荐华为方案", "Huawei solutions recommended by GPT")}${colon}${recommended.length ? recommended.join(lang === "zh" ? "；" : "; ") : brief.solutions}\n${tr(lang, "联系人", "Contact")}${colon}${contact.name} · ${contact.email} · ${contact.phone}\n${tr(lang, "项目里程碑", "Project milestones")}${colon}${cleanLocalizedText(lang, item.keyProjectMilestones || item.deadline, "To be confirmed")}\n${tr(lang, "查看完整详情", "View full details")}${colon}${detailsUrl}${internal}`;
   });
   const text = `${subject}\n\n${textRows.join("\n\n")}\n\n${siteUrl}`;
-  const sms = `${audience === "internal" ? tr(lang, "[MSSD内部]", "[MSSD Internal]") : tr(lang, "[MSSD伙伴]", "[MSSD Partner]")} ${opportunities.slice(0, 5).map(item => {
-    const brief = buildOpportunityBrief(item, lang);
-    const contact = brief.contactDetails;
-    const contactText = `${tr(lang, "触达", "contact ")}${contact.preferredMethodLabel}: ${contact.preferredMethod}`;
-    return audience === "internal"
-      ? `${item.id} ${brief.title} ${item.priority}/${item.score}${tr(lang, "分", " pts")} ${tr(lang, "截止", "due ")}${languageText(lang, item.deadline)} ${contactText}`
-      : `${item.id} ${brief.title} ${tr(lang, "截止", "due ")}${languageText(lang, item.deadline)} ${contactText} ${tr(lang, "确认", "confirm ")}${ackUrl}`;
-  }).join(lang === "zh" ? "；" : "; ")}${opportunities.length > 5 ? tr(lang, `；另${opportunities.length - 5}项`, `; ${opportunities.length - 5} more`) : ""} ${siteUrl}`;
+  // Phone numbers are not bound to employee accounts. Keep details behind sign-in.
+  const sms = "[MSSD] " + opportunities.length + tr(lang, " 个机会待查看，请登录平台。", opportunities.length === 1 ? " opportunity to review. Sign in at " : " opportunities to review. Sign in at ") + siteUrl;
   return { subject, html, text, sms };
 }
 
 async function sendEmail(recipientValue: string, content: ReturnType<typeof buildContent>, audience: Audience): Promise<DeliveryResult> {
   const config = runtimeEnv();
   const recipients = emailRecipients(recipientValue);
+  if (audience === "partner" && recipients.length !== 1) throw new Error("SEPARATE_PARTNER_DELIVERIES_REQUIRED");
   if (audience === "internal" && recipients.some(recipient => !recipient.toLowerCase().endsWith("@huawei.com"))) throw new NotificationError("INTERNAL_RECIPIENT_FORBIDDEN", "Internal email recipients must use an authorized @huawei.com address.");
   if (config.RESEND_API_KEY && config.RESEND_FROM_EMAIL) return sendResendEmail(config, recipients, content);
   if (config.GMAIL_CLIENT_ID && config.GMAIL_CLIENT_SECRET && config.GMAIL_REFRESH_TOKEN && config.GMAIL_FROM_EMAIL) return sendGmailEmail(config, recipients, content);
@@ -434,7 +444,7 @@ async function sendResendEmail(config: RuntimeEnv, recipients: string[], content
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${config.RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: config.RESEND_FROM_EMAIL, to: recipients, reply_to: config.RESEND_REPLY_TO || "lihui302@huawei.com", subject: content.subject, html: content.html, text: content.text }),
+    body: JSON.stringify({ from: config.RESEND_FROM_EMAIL, to: recipients, reply_to: config.RESEND_REPLY_TO || config.RESEND_FROM_EMAIL, subject: content.subject, html: content.html, text: content.text }),
   });
   const result = await response.json().catch(() => ({})) as { id?: string; message?: string };
   if (!response.ok || !result.id) throw new NotificationError("EMAIL_PROVIDER_ERROR", providerErrorMessage("Resend", response.status, result));
@@ -461,7 +471,7 @@ async function sendGmailEmail(config: RuntimeEnv, recipients: string[], content:
   const headers = [
     `From: ${encodeMimeHeader("Iraq MSSD")} <${fromEmail}>`,
     `To: ${recipients.join(", ")}`,
-    `Reply-To: ${config.RESEND_REPLY_TO || "zhaowenjun@huawei.com"}`,
+    `Reply-To: ${config.RESEND_REPLY_TO || fromEmail}`,
     `Subject: ${encodeMimeHeader(content.subject)}`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
@@ -511,6 +521,7 @@ export async function deliverWeeklyReportEmail(input: {
 
 export async function deliverNotification(input: { channel: Channel; recipient: string; opportunities: Opportunity[]; audience: Audience; actorName: string; lang?: Lang; context?: PushDeliveryContext }): Promise<DeliveryResult> {
   if (!input.opportunities.length) throw new NotificationError("OPPORTUNITY_REQUIRED", "No valid opportunities were selected.");
+  if (input.audience === "partner" && checkedRecipients(input.channel, input.recipient).length !== 1) throw new Error("SEPARATE_PARTNER_DELIVERIES_REQUIRED");
   const lang = input.lang ?? "zh";
   // GPT analysis is produced in ChatGPT and persisted to D1; email delivery never calls a model API.
   const content = buildContent(input.opportunities, input.audience, input.actorName, lang, input.context);

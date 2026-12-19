@@ -1,3 +1,4 @@
+import { savedRanking } from "../../saved-ranking";
 import { env } from "cloudflare:workers";
 import type { AiSolutionAnalysis } from "../../ai-solution-matching";
 import { scoreOpportunity } from "../../opportunity-scoring";
@@ -215,7 +216,7 @@ async function upsertOpportunity(db: D1Database, record: MeedRecord, now: number
   const country = normalizeCountry(record.country);
   const meedId = safeText(record.meedId);
   const title = safeText(record.title);
-  if (!country || !meedId || !title) return { skipped: true, existing: false };
+  if (!country || !meedId || !title) return { skipped: true as const, existing: false };
 
   const id = `MEED-${country.code}-${meedId}`;
   const existing = await db.prepare("SELECT id, title, country, industry, stage, priority, score, project_value, bid_deadline, summary, key_project_milestones, news_and_updates, latest_news, solution_matches FROM opportunities WHERE id = ?").bind(id).first<{ id: string; title: string; country: string; industry: string; stage: string; priority: string; score: number; project_value: number | null; bid_deadline: number | null; summary: string | null; key_project_milestones: string | null; news_and_updates: string | null; latest_news: string | null; solution_matches: string | null }>();
@@ -247,7 +248,8 @@ async function upsertOpportunity(db: D1Database, record: MeedRecord, now: number
     milestones: keyProjectMilestones,
     ...(aiAnalysis ? { aiSolutions: aiAnalysis.solutions } : {}),
   });
-  const { score, priority, confidence } = scoring;
+  const { confidence } = scoring;
+  const { score, priority } = savedRanking(existing?.solution_matches, scoring);
   const updatedAt = dateToMs(record.updatedOn) ?? now;
   const changedFields = existing ? ([["title", existing.title, title], ["country", existing.country, country.zh], ["industry", existing.industry, industry], ["stage", existing.stage, stage], ["priority", existing.priority, priority], ["score", existing.score, score], ["projectValue", existing.project_value, projectValue], ["bidDeadline", existing.bid_deadline, dateToMs(record.awardDate)], ["summary", existing.summary, summary], ["keyProjectMilestones", existing.key_project_milestones, keyProjectMilestones], ["newsAndUpdates", existing.news_and_updates, newsAndUpdates], ["latestNews", existing.latest_news, latestNews], ["solutionMatches", existing.solution_matches, aiAnalysis ? JSON.stringify(aiAnalysis) : existing.solution_matches]] as const).filter(([, before, after]) => (before ?? null) !== (after ?? null)).map(([field]) => field) : [];
 
@@ -308,7 +310,7 @@ async function upsertOpportunity(db: D1Database, record: MeedRecord, now: number
     keyProjectMilestones,
     newsAndUpdates,
     latestNews,
-    aiAnalysis ? JSON.stringify(aiAnalysis) : existing?.solution_matches ?? null,
+    aiAnalysis ? JSON.stringify(aiAnalysis) : null,
     "MEED Projects GitHub Actions",
     sourceUrl,
     "MEED licensed export; internal use subject to subscription terms",
@@ -352,7 +354,7 @@ async function upsertOpportunity(db: D1Database, record: MeedRecord, now: number
   const detailFieldsMatch = persisted?.key_project_milestones === keyProjectMilestones && persisted?.news_and_updates === newsAndUpdates && persisted?.latest_news === latestNews;
   const solutionMatchesVerified = !aiAnalysis || persisted?.solution_matches === JSON.stringify(aiAnalysis);
   const readbackVerified = Boolean(persisted && persisted.id === id && persisted.title === title && amountMatches && persisted.currency === "USD" && summaryMatches && detailFieldsMatch && solutionMatchesVerified);
-  return { skipped: false, existing: Boolean(existing), changedFields, id, title, country: country.zh, industry, priority, score, projectValue, readbackVerified, readback: persisted ?? null };
+  return { skipped: false as const, existing: Boolean(existing), changedFields, id, title, country: country.zh, industry, priority, score, projectValue, readbackVerified, readback: persisted ?? null };
 }
 
 export async function POST(request: Request) {
@@ -385,6 +387,7 @@ export async function POST(request: Request) {
     const result = await upsertOpportunity(db, record, now);
     if (result.skipped) {
       skipped += 1;
+      continue;
     } else if (result.existing) {
       if (result.changedFields.length > 0) {
         updated += 1;
