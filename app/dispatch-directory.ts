@@ -41,7 +41,7 @@ async function educationEmail(db: Database) {
 }
 
 // Call only after the approved internal account check, both on page load
-// and at submission. Browser-supplied names and email addresses are ignored.
+// and when a submission uses the directory defaults.
 export async function internalDispatchDirectory(db: Database) {
   const email = await educationEmail(db);
   return industryDispatchDirectory.map((owner) => (owner.id === "DISP-EDU-SM" ? { ...owner, email } : owner));

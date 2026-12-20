@@ -1,6 +1,7 @@
 "use server";
 
 import { buildReport, checkEdition, ranked, reportData, weeklyReportOpportunityView, type Edition, type Language, type WeeklyReportSnapshot } from "./reports";
+import { directoryContact, dispatchContacts, type DispatchContact } from "./dispatch-contact";
 import { internalDispatchDirectory } from "./dispatch-directory";
 import { readSla } from "./follow-up";
 import { renderReport } from "./report-render";
@@ -57,6 +58,7 @@ export type LeadDistributionView = {
   assigneeId: string;
   assigneeName: string;
   assigneeRole: string;
+  contact?: DispatchContact;
   status: string;
   requestNote: string;
   responseNote: string;
@@ -287,7 +289,13 @@ function toPushJobView(row: StoredPushJob, catalog: Opportunity[], actorName = "
   };
 }
 
-function toDistributionView(row: StoredLeadDistribution, titleById: Map<string,string>, requesterName = "Huawei MSSD") {
+function toDistributionView(row: StoredLeadDistribution, titleById: Map<string,string>, viewerId: string, requesterName = "Huawei MSSD") {
+  const meta = parseJson<{ manualContact?: boolean; company?: string; phone?: string }>(row.metadata, {});
+  // Contact details are available only to the internal user who submitted them.
+  const contact = row.actorId === viewerId && meta?.manualContact === true ? {
+    ownerId: row.assigneeId, name: row.assigneeName, email: row.assigneeEmail,
+    company: meta.company ?? "", phone: meta.phone ?? "",
+  } : undefined;
   const opportunityIds = JSON.parse(row.opportunityIds || "[]") as string[];
   const industryTags = JSON.parse(row.industryTags || "[]") as string[];
   return {
@@ -297,6 +305,7 @@ function toDistributionView(row: StoredLeadDistribution, titleById: Map<string,s
     industryTags,
     assigneeId: row.assigneeId,
     assigneeName: row.assigneeName,
+    ...(contact && { contact }),
     assigneeRole: row.assigneeRole,
     status: row.status,
     requestNote: row.requestNote ?? "",
@@ -668,6 +677,7 @@ export async function createLeadDistribution(input: {
   opportunityIds: string[];
   industryTags: string[];
   assigneeIds: string[];
+  contacts?: DispatchContact[];
   note?: string;
 }) {
   const { profile, db } = await currentIdentity();
@@ -681,32 +691,44 @@ export async function createLeadDistribution(input: {
   const { items: catalog } = await activeCatalog(db);
   const existingIds = new Set(catalog.map(item => item.id));
   if (!opportunityIds.every(id => existingIds.has(id))) throw new Error("UNKNOWN_OPPORTUNITY");
-  const owners = assigneeIds.includes("DISP-EDU-SM") ? await internalDispatchDirectory(db) : industryDispatchDirectory;
+  const owners = input.contacts === undefined && assigneeIds.includes("DISP-EDU-SM")
+    ? await internalDispatchDirectory(db) : industryDispatchDirectory;
   const selectedOwners = owners.filter(owner => assigneeIds.includes(owner.id) && industryTags.includes(owner.industry));
   if (selectedOwners.length !== assigneeIds.length) throw new Error("UNKNOWN_ASSIGNEE");
-  if (selectedOwners.some(owner => !owner.email)) throw new Error("ASSIGNEE_EMAIL_UNAVAILABLE");
+  const manual = input.contacts !== undefined;
+  if (!manual && selectedOwners.some(owner => !directoryContact(owner).email)) throw new Error("ASSIGNEE_EMAIL_UNAVAILABLE");
+  const contacts = dispatchContacts(manual ? input.contacts! : selectedOwners.map(directoryContact), assigneeIds);
   const now = new Date();
   const requestNote = input.note?.trim() || "请确认该线索的方案匹配、参与空间、客户入口和下一步Owner。";
-  const rows = selectedOwners.map(owner => ({
-    id: crypto.randomUUID(),
-    actorId: profile.id,
-    opportunityIds: JSON.stringify(opportunityIds),
-    industryTags: JSON.stringify(industryTags),
-    assigneeId: owner.id,
-    assigneeName: owner.name,
-    assigneeEmail: owner.email,
-    assigneeRole: owner.roleLabel,
-    status: "pending",
-    requestNote,
-    responseNote: null,
-    metadata: JSON.stringify({ coverage: owner.coverage, slaHours: owner.slaHours }),
-    requestedAt: now,
-    respondedAt: null,
-  } satisfies typeof leadDistributions.$inferInsert));
-  await db.insert(leadDistributions).values(rows);
-  await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: profile.id, action: "lead.distributed", entityType: "lead_distribution", entityId: rows[0].id, metadata: JSON.stringify({ count: rows.length, opportunityIds, industryTags, assigneeIds }), createdAt: now });
+  const rows = selectedOwners.map(owner => {
+    const contact = contacts.get(owner.id)!;
+    return {
+      id: crypto.randomUUID(), actorId: profile.id,
+      opportunityIds: JSON.stringify(opportunityIds), industryTags: JSON.stringify(industryTags),
+      assigneeId: owner.id, assigneeName: contact.name, assigneeEmail: contact.email,
+      assigneeRole: owner.roleLabel, status: "pending", requestNote, responseNote: null,
+      metadata: JSON.stringify({
+        coverage: owner.coverage, slaHours: owner.slaHours,
+        ...(manual && { manualContact: true, company: contact.company, phone: contact.phone }),
+      }),
+      requestedAt: now, respondedAt: null,
+    } satisfies StoredLeadDistribution;
+  });
+  // One transaction prevents partial multi-industry assignments and orphaned audits.
+  await env.DB.batch([
+    ...rows.map(row => env.DB.prepare(`INSERT INTO lead_distributions
+      (id, actor_id, opportunity_ids, industry_tags, assignee_id, assignee_name, assignee_email,
+        assignee_role, status, request_note, metadata, requested_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(row.id, row.actorId, row.opportunityIds, row.industryTags, row.assigneeId, row.assigneeName,
+        row.assigneeEmail, row.assigneeRole, row.status, row.requestNote, row.metadata, now.getTime())),
+    env.DB.prepare(`INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, metadata, created_at)
+      VALUES (?, ?, 'lead.distributed', 'lead_distribution', ?, ?, ?)`)
+      .bind(crypto.randomUUID(), profile.id, rows[0].id,
+        JSON.stringify({ count: rows.length, opportunityIds, industryTags, assigneeIds }), now.getTime()),
+  ]);
   const titles = new Map(catalog.map(item => [item.id, item.titleEn || item.title]));
-  return { ok: true as const, distributions: rows.map(row => toDistributionView(row as StoredLeadDistribution, titles, profile.name)) };
+  return { ok: true as const, distributions: rows.map(row => toDistributionView(row, titles, profile.id, profile.name)) };
 }
 
 export type CollaborationActivityView = {
@@ -771,7 +793,7 @@ export async function getLeadDistributions(catalogOverride?: Opportunity[]) {
     }).from(storedOpportunities),
   ]);
   const titles = new Map(catalog.map(item => [item.id, item.titleEn || item.title]));
-  return rows.map(row => toDistributionView(row, titles, profile.name));
+  return rows.map(row => toDistributionView(row, titles, profile.id, profile.name));
 }
 
 // Legacy manual and scheduled rows were projections, not collector results.
@@ -826,7 +848,7 @@ export async function respondLeadDistribution(input: { id: string; decision: "co
   ]);
   if (!result.meta.changes) return { ok: false as const, code: "ALREADY_RESPONDED" };
   return { ok: true as const, distribution: toDistributionView({ ...row, status, responseNote: note, respondedAt: now },
-    new Map(titles.map(item => [item.id, item.titleEn || item.title]))) };
+    new Map(titles.map(item => [item.id, item.titleEn || item.title])), profile.id) };
 }
 
 export async function recordPush(input: {

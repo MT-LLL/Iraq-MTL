@@ -304,6 +304,7 @@ function Task({
         <p>
           {task.assigneeName} · {task.assigneeRole} · {time(Date.parse(task.requestedAt))}
         </p>
+        {task.contact && <p>{[task.contact.company, task.contact.email, task.contact.phone].filter(Boolean).join(" · ")}</p>}
         <p>{task.requestNote}</p>
         {task.responseNote && (
           <p>
@@ -377,6 +378,9 @@ function Task({
   );
 }
 
+// The same industry slot can be assigned to different people across tasks.
+const recipientFilterKey = (task: LeadDistributionView) => JSON.stringify([task.assigneeId, task.assigneeName]);
+
 export function DispatchQueue({
   tasks,
   lang,
@@ -399,7 +403,7 @@ export function DispatchQueue({
   const [offset, setOffset] = useState(0);
   const zh = lang === "zh";
   const pool = tasks.filter(
-    (t) => (!target || t.opportunityIds.includes(target)) && (!owner || t.assigneeId === owner),
+    (t) => (!target || t.opportunityIds.includes(target)) && (!owner || recipientFilterKey(t) === owner),
   );
   const options = [
     ["all", zh ? "全部" : "All"],
@@ -421,7 +425,7 @@ export function DispatchQueue({
           : b.requestedAt.localeCompare(a.requestedAt)),
     );
   const start = pageStart(offset, rows.length);
-  const owners = new Map(tasks.map((t) => [t.assigneeId, t.assigneeName]));
+  const owners = new Map(tasks.map((t) => [recipientFilterKey(t), t.assigneeName]));
   return (
     <section id="task-queue" className="panel fu-panel">
       <header>

@@ -8,6 +8,7 @@ import { LogoutButton } from "./LogoutButton";
 import { FIXED_RESPONSE_TACTIC_CODE, MAX_RESPONSE_TEMPLATE_ROWS, createResponseTemplateXlsxFiles, ResponseTemplateError, defaultResponseTemplateContext, inferPreferredProducts, inferTemplateIndustry, responseTemplateColumns, responseTemplateDropdowns, validateResponseTemplateRows, type ResponseTemplateContext } from "./response-import-template";
 import { localText, opportunityBrief as pushOpportunityBrief } from "./localization";
 import { FollowUpPanel, DispatchQueue, actionLabel, useFollowUpFilters, type Respond } from "./FollowUpPanel";
+import { contactError, directoryContact, type DispatchContact } from "./dispatch-contact";
 import { followUpRows } from "./follow-up";
 import { WeeklyReportView } from "./WeeklyReportView";
 
@@ -1150,50 +1151,243 @@ function ManualImportModal({ lang, close, onCreated, onToast }: { lang: Lang; cl
   </form></div>;
 }
 
-function LeadDispatchModal({ owners, items, lang, close, onCreated, onToast }: { owners: IndustryDispatchOwner[]; items: Opportunity[]; lang: Lang; close: () => void; onCreated: (rows: LeadDistributionView[]) => void; onToast: (message: string) => void }) {
-  const defaultTags = [...new Set(items.map(item => standardDispatchIndustry(item)).filter(Boolean))];
-  const [tags, setTags] = useState<Set<string>>(() => new Set(defaultTags.length ? defaultTags : ["Government Sector"]));
-  const [selectedAssignees, setSelectedAssignees] = useState<Set<string>>(() => new Set(matchedDispatchOwners(owners, [...tags]).filter(owner => owner.email).map(owner => owner.id)));
-  const [note, setNote] = useState("请确认该线索的方案匹配、参与空间、客户入口、竞争对手和下一步Owner。");
+function LeadDispatchModal({
+  owners,
+  history,
+  items,
+  lang,
+  close,
+  onCreated,
+  onToast,
+}: {
+  owners: IndustryDispatchOwner[];
+  history: LeadDistributionView[];
+  items: Opportunity[];
+  lang: Lang;
+  close: () => void;
+  onCreated: (rows: LeadDistributionView[]) => void;
+  onToast: (message: string) => void;
+}) {
+  const zh = lang === "zh";
+  const [tags, setTags] = useState(() => new Set<string>(items.map(standardDispatchIndustry)));
+  const [excluded, setExcluded] = useState(new Set<string>());
+  const [drafts, setDrafts] = useState(() => new Map(owners.map((owner) => [owner.id, directoryContact(owner)])));
+  const [note, setNote] = useState(
+    tr(
+      lang,
+      "请确认该线索的方案匹配、参与空间、客户入口、竞争对手和下一步Owner。",
+      "Please review solution fit, customer access, competition and next steps.",
+    ),
+  );
   const [saving, setSaving] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  const [failed, setFailed] = useState(false);
   const selectedTags = [...tags];
   const matchedOwners = matchedDispatchOwners(owners, selectedTags);
-  const toggleTag = (tag: string) => {
-    const next = new Set(tags);
-    if (next.has(tag)) next.delete(tag); else next.add(tag);
-    if (!next.size) next.add(tag);
-    setTags(next);
-    setSelectedAssignees(new Set(matchedDispatchOwners(owners, [...next]).filter(owner => owner.email).map(owner => owner.id)));
+  const contacts = matchedOwners.filter((owner) => !excluded.has(owner.id)).map((owner) => drafts.get(owner.id)!);
+  const edit = (contact: DispatchContact) => {
+    setDrafts((current) => new Map(current).set(contact.ownerId, contact));
+    setFailed(false);
   };
-  const toggleAssignee = (id: string) => {
-    const next = new Set(selectedAssignees);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    setSelectedAssignees(next);
+  const toggle = (values: Set<string>, key: string) => {
+    const next = new Set(values);
+    if (!next.delete(key)) next.add(key);
+    return next;
   };
-  const submit = async () => {
-    if (!items.length || !selectedTags.length || !selectedAssignees.size) { onToast(tr(lang,"请选择线索、行业标签和接收人","Select leads, industry tags and assignees")); return; }
+  const fields = [
+    ["name", zh ? "姓名" : "Name", "text", 80],
+    ["email", zh ? "邮箱" : "Email", "email", 254],
+    ["company", zh ? "公司 / 组织" : "Company / organization", "text", 120],
+    ["phone", zh ? "电话" : "Phone", "tel", 40],
+  ] as const;
+  const errors = {
+    name: zh ? "请填写姓名" : "Enter a name.",
+    email: zh ? "请填写一个有效邮箱，不能使用示例地址" : "Enter one valid email, not a placeholder.",
+    company: zh ? "请核对公司或组织名称" : "Check the company or organization.",
+    phone: zh ? "请检查电话号码，至少需 5 位数字" : "Check the phone number. Use at least 5 digits.",
+  };
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving || !contacts.length) return;
+    setAttempted(true);
+    setFailed(false);
+    const invalid = contacts.find((contact) => contactError(contact));
+    if (invalid) {
+      const field = event.currentTarget.elements.namedItem(invalid.ownerId + "-" + contactError(invalid));
+      if (field instanceof HTMLInputElement) field.focus();
+      return;
+    }
     setSaving(true);
     try {
-      const result = await createLeadDistribution({ opportunityIds: items.map(item => item.id), industryTags: selectedTags, assigneeIds: [...selectedAssignees], note });
+      const result = await createLeadDistribution({
+        opportunityIds: items.map((item) => item.id),
+        industryTags: selectedTags,
+        assigneeIds: contacts.map((contact) => contact.ownerId),
+        contacts,
+        note,
+      });
       onCreated(result.distributions);
-      onToast(tr(lang,`已分发给 ${result.distributions.length} 个行业责任人，等待确认`,`Dispatched to ${result.distributions.length} industry owner(s), awaiting confirmation`));
+      onToast(
+        tr(
+          lang,
+          "已创建 " + result.distributions.length + " 条站内确认任务",
+          "Created " + result.distributions.length + " confirmation task(s)",
+        ),
+      );
       close();
     } catch {
-      onToast(tr(lang,"分发失败：请确认当前账户有华为内部权限","Dispatch failed: confirm Huawei internal permission"));
+      setFailed(true);
     } finally {
       setSaving(false);
     }
   };
-  return <div className="modal-backdrop" onMouseDown={close}><div className="modal lead-dispatch-modal" onMouseDown={event=>event.stopPropagation()}>
-    <div className="modal-head"><div><span className="section-kicker">LEAD DISPATCH ROUTER</span><h2>{tr(lang,"按行业标签分发确认","Dispatch by industry tag")}</h2></div><button onClick={close}>×</button></div>
-    <div className="dispatch-scope"><strong>{items.length}</strong><span>{tr(lang,"条线索将被分发","lead(s) will be dispatched")}</span><em>{items.slice(0,3).map(item=>item.id).join(" · ")}{items.length>3?" · …":""}</em></div>
-    <div className="dispatch-tags"><span>{tr(lang,"行业标签","Industry tags")}</span><div>{industryTagOptions.map(tag=><button className={tags.has(tag)?"active":""} key={tag} onClick={()=>toggleTag(tag)}>{localTerm(lang,tag)}</button>)}</div></div>
-    <div className="dispatch-auto-match"><div><strong>{tr(lang,"自动匹配责任人","Auto-matched owners")}</strong><small>{tr(lang,"默认勾选所选行业的解决方案经理，可手动取消。","Solution managers for the selected industries are preselected. You can deselect them.")}</small></div><em>{matchedOwners.length} {tr(lang,"人","owners")}</em></div>
-    <div className="dispatch-owner-list">{matchedOwners.length ? matchedOwners.map(owner=><label className={selectedAssignees.has(owner.id)?"selected":""} key={owner.id}><input type="checkbox" disabled={!owner.email} checked={selectedAssignees.has(owner.id)} onChange={()=>toggleAssignee(owner.id)}/><span>✓</span><div><strong>{owner.name}</strong><small>{owner.roleLabel} · {owner.email || tr(lang,"邮箱待配置","Email not configured")}</small><p>{owner.coverage}</p></div><em>{owner.slaHours}h SLA</em></label>) : <div className="dispatch-empty">{tr(lang,"当前标签没有匹配责任人，请选择其它标签或补充目录。","No matched owner for the current tags; choose another tag or enrich the directory.")}</div>}</div>
-    <label className="dispatch-note"><span>{tr(lang,"确认要求","Confirmation request")}</span><textarea value={note} onChange={event=>setNote(event.target.value)} rows={3}/></label>
-    <div className="field-policy"><small>{tr(lang,"分发后需要确认","Required confirmation")}</small><div><span>✓ {tr(lang,"方案匹配","Solution fit")}</span><span>✓ {tr(lang,"参与空间","Participation space")}</span><span>✓ {tr(lang,"客户入口","Customer access")}</span><span>✓ {tr(lang,"下一步Owner","Next owner")}</span></div></div>
-    <div className="modal-actions"><button onClick={close}>{tr(lang,"取消","Cancel")}</button><button className="primary" disabled={saving || !selectedAssignees.size} onClick={submit}>{saving?tr(lang,"分发中…","Dispatching…"):tr(lang,"确认分发","Confirm dispatch")} →</button></div>
-  </div></div>;
+  return (
+    <div className="modal-backdrop">
+      <form
+        className="modal lead-dispatch-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dispatch-title"
+        noValidate
+        onSubmit={submit}
+      >
+        <div className="modal-head">
+          <div>
+            <span className="section-kicker">LEAD DISPATCH</span>
+            <h2 id="dispatch-title">{zh ? "分发确认" : "Confirm dispatch"}</h2>
+          </div>
+          <button type="button" aria-label={zh ? "关闭" : "Close"} disabled={saving} onClick={close}>
+            ×
+          </button>
+        </div>
+        <div className="dispatch-scope">
+          <strong>{items.length}</strong>
+          <span>{zh ? "条线索" : "lead(s)"}</span>
+          <em>
+            {items
+              .slice(0, 3)
+              .map((item) => item.id)
+              .join(" · ")}
+            {items.length > 3 ? " · …" : ""}
+          </em>
+        </div>
+        <fieldset disabled={saving}>
+          <div className="dispatch-tags">
+            <span>{zh ? "行业标签" : "Industry tags"}</span>
+            <div>
+              {industryTagOptions.map((tag) => (
+                <button
+                  type="button"
+                  key={tag}
+                  className={tags.has(tag) ? "active" : ""}
+                  aria-pressed={tags.has(tag)}
+                  onClick={() => {
+                    const next = toggle(tags, tag);
+                    if (next.size) setTags(next);
+                  }}
+                >
+                  {localTerm(lang, tag)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="dispatch-intro">
+            <strong>
+              {zh ? "分发联系人" : "Recipients"} · {contacts.length}
+            </strong>
+            <span>
+              {zh ? "姓名和邮箱必填 · 仅本次分发生效" : "Name and email required · Applies to this dispatch only"}
+            </span>
+          </div>
+          <div className="dispatch-owner-list">
+            {matchedOwners.map((owner) => {
+              const selected = !excluded.has(owner.id);
+              const draft = drafts.get(owner.id)!;
+              const previous = history.find((row) => row.contact?.ownerId === owner.id)?.contact;
+              const error = attempted && selected ? contactError(draft) : null;
+              return (
+                <section className="dispatch-person" key={owner.id}>
+                  <div className="dispatch-person-head">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => setExcluded(toggle(excluded, owner.id))}
+                      />
+                      {zh ? owner.roleLabel : owner.industry + " · Solution manager"}
+                    </label>
+                    <small>
+                      {owner.slaHours}
+                      {zh ? " 小时确认" : "h to respond"}
+                    </small>
+                    {selected && previous && (
+                      <button type="button" onClick={() => edit(previous)}>
+                        {zh ? "沿用上次" : "Use previous"}
+                      </button>
+                    )}
+                    {selected && (
+                      <button type="button" onClick={() => edit(directoryContact(owner))}>
+                        {zh ? "重置" : "Reset"}
+                      </button>
+                    )}
+                  </div>
+                  {selected && (
+                    <div className="dispatch-fields">
+                      {fields.map(([key, label, type, limit]) => {
+                        const required = key === "name" || key === "email";
+                        return (
+                          <label key={key}>
+                            {label}
+                            {required ? " *" : zh ? "（选填）" : " (optional)"}
+                            <input
+                              type={type}
+                              name={owner.id + "-" + key}
+                              autoComplete="off"
+                              maxLength={limit}
+                              required={required}
+                              placeholder={required ? (zh ? "请输入" + label : "Enter " + label.toLowerCase()) : ""}
+                              value={draft[key]}
+                              onChange={(e) => edit({ ...draft, [key]: e.target.value })}
+                              aria-invalid={error === key}
+                            />
+                            {error === key && <span role="alert">{errors[key]}</span>}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+          <label className="dispatch-note">
+            <span>{zh ? "确认要求" : "Confirmation request"}</span>
+            <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} />
+          </label>
+          <p className="dispatch-explain">
+            {zh
+              ? "确认后创建站内任务，不会发送邮件，也不会更改行业责任人目录。"
+              : "Creates in-app tasks only. No email is sent and the owner directory stays unchanged."}
+          </p>
+          {failed && (
+            <p role="alert">
+              {zh
+                ? "未能确认分发结果。请核对联系人及确认队列后再试。"
+                : "Could not confirm dispatch. Check the contacts and queue before retrying."}
+            </p>
+          )}
+          <div className="modal-actions">
+            <button type="button" onClick={close}>
+              {zh ? "取消" : "Cancel"}
+            </button>
+            <button type="submit" className="primary" disabled={saving || !contacts.length}>
+              {saving ? (zh ? "分发中…" : "Saving…") : zh ? "确认分发" : "Confirm dispatch"} →
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </div>
+  );
 }
 
 function DispatchView({ owners, lang, queue, now, target, back, clear, onRespond }: { owners: IndustryDispatchOwner[]; lang: Lang; queue: LeadDistributionView[]; now:number; target:string; back:()=>void; clear:()=>void; onRespond: Respond }) {
@@ -1818,7 +2012,7 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
     </main>
     {canInternal && view==='radar'&&<button className="floating-export" onClick={openExport}>⇩ {tr(lang,"自定义导出","Custom export")}</button>}
     {canInternal && manualImportOpen&&<ManualImportModal lang={lang} close={()=>setManualImportOpen(false)} onCreated={acceptManualOpportunity} onToast={showToast}/>}
-    {canInternal && dispatchOpen&&<LeadDispatchModal owners={dispatchOwners} items={dispatchItems} lang={lang} close={()=>setDispatchOpen(false)} onCreated={rows=>{scrollTarget.current="task-queue";setDetailOpen(false);setDispatchTarget("");setLeadDistributions(current=>[...rows,...current]); setView("dispatch");}} onToast={showToast}/>}
+    {canInternal && dispatchOpen&&<LeadDispatchModal history={leadDistributions} owners={dispatchOwners} items={dispatchItems} lang={lang} close={()=>setDispatchOpen(false)} onCreated={rows=>{scrollTarget.current="task-queue";setDetailOpen(false);setDispatchTarget("");setLeadDistributions(current=>[...rows,...current]); setView("dispatch");}} onToast={showToast}/>}
     {canInternal && archiveModalOpen && <div className="modal-backdrop" onMouseDown={()=>{if(!trackingSaving)setArchiveModalOpen(false)}}><div className="modal tracking-archive-modal" role="dialog" aria-modal="true" onMouseDown={event=>event.stopPropagation()}><div className="modal-head"><div><span className="section-kicker">STOP TRACKING</span><h2>{tr(lang,"确认退出跟踪","Confirm stop tracking")}</h2></div><button disabled={trackingSaving} onClick={()=>setArchiveModalOpen(false)}>×</button></div><p>{tr(lang,`你选择了 ${[...bulkIds].filter(id=>trackingById.get(id)?.status!=="archived").length} 个机会点。归档后会从首页和默认机会雷达中隐藏，但仍可在“已归档”中查看或恢复。`,`You selected ${[...bulkIds].filter(id=>trackingById.get(id)?.status!=="archived").length} opportunities. Archived records will be hidden from the home page and default radar view, but remain available in Archived for review or restoration.`)}</p><label className="tracking-reason-field"><span>{tr(lang,"退出跟踪理由（必填）","Reason for stopping tracking (required)")}</span><textarea value={archiveReason} onChange={event=>setArchiveReason(event.target.value)} maxLength={1000} rows={4} placeholder={tr(lang,"例如：项目已取消、ICT范围不匹配、预算/采购路径不明确、重复线索……","e.g. project cancelled, no ICT fit, unclear budget/procurement path, duplicate lead…")}/><small>{archiveReason.trim().length}/1000</small></label><div className="modal-actions"><button disabled={trackingSaving} onClick={()=>setArchiveModalOpen(false)}>{tr(lang,"取消","Cancel")}</button><button className="primary" disabled={trackingSaving || !archiveReason.trim()} onClick={()=>void submitTrackingChange("archived",[...bulkIds].filter(id=>trackingById.get(id)?.status!=="archived"),archiveReason)}>{trackingSaving?tr(lang,"保存中…","Saving…"):tr(lang,"确认归档并退出跟踪","Confirm archive & stop tracking")}</button></div></div></div>}
     {catalogOpen&&<div className="modal-backdrop" onMouseDown={()=>setCatalogOpen(false)}><div className="modal" role="dialog" aria-modal="true" aria-label={tr(lang,"华为产品与解决方案目录","Huawei product and solution catalog")} onMouseDown={event=>event.stopPropagation()} style={{width:"min(1100px, 96vw)", maxWidth:"1100px", maxHeight:"88vh", overflowY:"auto"}}><div className="modal-head"><div><span className="section-kicker">HUAWEI SOLUTION CATALOG</span><h2>{tr(lang,"华为产品与解决方案目录","Huawei Product & Solution Catalog")}</h2><p>{tr(lang,"按能力域浏览产品系列、典型场景和适用行业。具体产品适配需结合项目Scope进一步核实。","Browse product families, use cases and industries by capability domain. Final fit must be validated against each project's scope.")}</p></div><button aria-label={tr(lang,"关闭","Close")} onClick={()=>setCatalogOpen(false)}>×</button></div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:"14px",marginTop:"18px"}}>{huaweiOfficialSolutionCatalog.map(item=><section key={item.id} style={{border:"1px solid var(--border, #dfe5ec)",borderRadius:"12px",padding:"16px",background:"var(--surface, #fff)",minWidth:0}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"start",gap:"8px"}}><h3 style={{margin:"0 0 10px",fontSize:"16px"}}>{lang==="zh"?item.category:item.categoryEn}</h3><span style={{fontSize:"11px",opacity:.65,whiteSpace:"nowrap"}}>{item.id}</span></div><div style={{fontSize:"12px",fontWeight:650,marginBottom:"6px"}}>{tr(lang,"产品系列","Product families")}</div><div style={{display:"flex",flexWrap:"wrap",gap:"6px",marginBottom:"12px"}}>{item.productFamilies.map(name=><span key={name} style={{fontSize:"12px",borderRadius:"999px",padding:"4px 8px",background:"var(--subtle, #f1f5f9)"}}>{name}</span>)}</div><div style={{fontSize:"12px",fontWeight:650,marginBottom:"5px"}}>{tr(lang,"典型场景","Typical scenarios")}</div><p style={{fontSize:"13px",lineHeight:1.55,margin:"0 0 12px"}}>{item.scenarios.join(lang==="zh"?"、":", ")}</p><div style={{fontSize:"12px",fontWeight:650,marginBottom:"5px"}}>{tr(lang,"适用行业","Industries")}</div><p style={{fontSize:"12px",lineHeight:1.5,opacity:.8,margin:"0 0 14px"}}>{item.industries.join(lang==="zh"?"、":", ")}</p><a href={item.sourceUrl} target="_blank" rel="noreferrer" style={{fontSize:"12px",fontWeight:650}}>{tr(lang,"查看华为官方产品与方案","View Huawei official products & solutions")} ↗</a></section>)}</div><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:"12px",flexWrap:"wrap",marginTop:"18px",paddingTop:"14px",borderTop:"1px solid var(--border, #dfe5ec)"}}><small style={{opacity:.7}}>{tr(lang,"当前目录包含 8 个预设能力域；不是实时产品库存或项目适配结论。","8 predefined domains; this is not a live inventory or confirmed project-fit assessment.")}</small><button className="primary" onClick={()=>setCatalogOpen(false)}>{tr(lang,"关闭目录","Close catalog")}</button></div></div></div>}
     {exportOpen&&<ExportModal key={lang} items={exportItems} preselected={bulkIds.size > 0} lang={lang} canInternal={canInternal} close={()=>setExportOpen(false)} onToast={showToast}/>}
