@@ -25,7 +25,7 @@ button { color: inherit; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid rgba(21,169,163,.25); outline-offset: 2px; }
 
 .app-shell { min-height: 100vh; display: flex; }
-.sidebar { position: fixed; inset: 0 auto 0 0; width: 230px; z-index: 20; padding: 28px 18px 18px; color: #d6e3e6; background: var(--navy); display: flex; flex-direction: column; overflow: hidden; }
+.sidebar { position: fixed; inset: 0 auto 0 0; width: 230px; z-index: 20; padding: 28px 18px 18px; color: #d6e3e6; background: var(--navy); display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; }
 .sidebar::before { content:""; position:absolute; width:240px; height:240px; border:1px solid rgba(255,255,255,.06); border-radius:50%; left:-135px; top:44%; box-shadow:0 0 0 34px rgba(255,255,255,.025),0 0 0 68px rgba(255,255,255,.02); pointer-events:none; }
 .brand { display:flex; align-items:center; gap:12px; padding:0 9px 25px; }
 .brand > span { width:36px; height:36px; display:grid; place-items:center; border-radius:10px; background:var(--cyan); color:white; font-size:13px; font-weight:900; letter-spacing:-1px; box-shadow:0 8px 24px rgba(21,169,163,.28); }
@@ -39,9 +39,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .sidebar nav { display:flex; flex-direction:column; gap:5px; position:relative; z-index:1; }
 .sidebar nav button, .sidebar-bottom > button { border:0; background:transparent; color:#91a8b0; height:44px; border-radius:9px; display:flex; align-items:center; gap:12px; padding:0 13px; cursor:pointer; font-size:13px; text-align:left; transition:.18s ease; }
 .sidebar nav button:hover, .sidebar-bottom > button:hover { color:white; background:rgba(255,255,255,.055); }
-.sidebar nav button.active { background:#16475a; color:#fff; box-shadow:inset 3px 0 var(--cyan); }
+.sidebar nav button.active, .sidebar-bottom > button.active { background:#16475a; color:#fff; box-shadow:inset 3px 0 var(--cyan); }
 .sidebar nav button > span, .sidebar-bottom > button > span { width:18px; font-size:18px; color:#74aeb3; text-align:center; }
-.sidebar nav button.active > span { color:#64d3ca; }
+.sidebar nav button.active > span, .sidebar-bottom > button.active > span { color:#64d3ca; }
 .sidebar nav em, .sidebar-bottom > button em { margin-left:auto; min-width:20px; height:20px; border-radius:10px; display:grid; place-items:center; font-size:10px; font-style:normal; background:rgba(255,255,255,.09); }
 .sidebar-bottom { margin-top:auto; position:relative; z-index:1; }
 .sidebar-bottom > button { width:100%; }
