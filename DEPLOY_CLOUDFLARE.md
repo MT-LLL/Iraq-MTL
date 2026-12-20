@@ -42,6 +42,7 @@ Before releasing, follow the [private data migration guide](docs/PRIVATE_DATA.md
 
 In Cloudflare dashboard, set Worker variables/secrets:
 
+- `MSSD_EDUCATION_MANAGER_EMAIL` is an optional Worker secret for the Education solution manager's corporate address. Without it, the server matches the nominated mailbox against the existing administrator configuration or approved internal accounts. An unmatched mailbox disables Education dispatch. Never grant an administrator role to configure dispatch.
 - `MSSD_ADMIN_EMAILS` as a Worker secret with the approved administrator addresses. Verify the existing setting before upgrading. The deployment preserves dashboard variables.
 - `MSSD_SITE_URL`
 - `RESEND_API_KEY` as a secret

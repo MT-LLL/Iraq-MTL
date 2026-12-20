@@ -358,7 +358,8 @@ test("routes industry-tagged leads to solution owners for confirmation", async (
   assert.match(dataSource, /DISP-MECH-SM/);
   assert.match(dataSource, /Machinery & Electronic/);
   assert.match(dataSource, /Water Transport/);
-  assert.match(dataSource, /系统部长/);
+  assert.doesNotMatch(dataSource, /系统部长|system_minister|\.system@huawei\.example/);
+  assert.doesNotMatch(consoleSource, /系统部长|system minister/i);
   assert.match(actions, /export async function createLeadDistribution/);
   assert.match(actions, /export async function respondLeadDistribution/);
   assert.match(actions, /lead\.distributed/);

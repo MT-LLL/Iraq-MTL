@@ -1,6 +1,7 @@
 "use server";
 
 import { buildReport, checkEdition, ranked, reportData, weeklyReportOpportunityView, type Edition, type Language, type WeeklyReportSnapshot } from "./reports";
+import { internalDispatchDirectory } from "./dispatch-directory";
 import { readSla } from "./follow-up";
 import { renderReport } from "./report-render";
 import { internalPartnerDirectory } from "./internal-resources";
@@ -55,7 +56,6 @@ export type LeadDistributionView = {
   industryTags: string[];
   assigneeId: string;
   assigneeName: string;
-  assigneeEmail: string;
   assigneeRole: string;
   status: string;
   requestNote: string;
@@ -297,7 +297,6 @@ function toDistributionView(row: StoredLeadDistribution, titleById: Map<string,s
     industryTags,
     assigneeId: row.assigneeId,
     assigneeName: row.assigneeName,
-    assigneeEmail: row.assigneeEmail,
     assigneeRole: row.assigneeRole,
     status: row.status,
     requestNote: row.requestNote ?? "",
@@ -682,8 +681,10 @@ export async function createLeadDistribution(input: {
   const { items: catalog } = await activeCatalog(db);
   const existingIds = new Set(catalog.map(item => item.id));
   if (!opportunityIds.every(id => existingIds.has(id))) throw new Error("UNKNOWN_OPPORTUNITY");
-  const selectedOwners = industryDispatchDirectory.filter(owner => assigneeIds.includes(owner.id));
+  const owners = assigneeIds.includes("DISP-EDU-SM") ? await internalDispatchDirectory(db) : industryDispatchDirectory;
+  const selectedOwners = owners.filter(owner => assigneeIds.includes(owner.id) && industryTags.includes(owner.industry));
   if (selectedOwners.length !== assigneeIds.length) throw new Error("UNKNOWN_ASSIGNEE");
+  if (selectedOwners.some(owner => !owner.email)) throw new Error("ASSIGNEE_EMAIL_UNAVAILABLE");
   const now = new Date();
   const requestNote = input.note?.trim() || "请确认该线索的方案匹配、参与空间、客户入口和下一步Owner。";
   const rows = selectedOwners.map(owner => ({

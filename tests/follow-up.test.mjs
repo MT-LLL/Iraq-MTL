@@ -11,7 +11,7 @@ const task = (ids, status = "pending", assigneeId = "a", hours = 30) => ({
   status,
   assigneeId,
 });
-const input = { opportunityIds: ["MEED-A"], assigneeIds: ["DISP-EDU-SM"], industryTags: ["Education"] };
+const input = { opportunityIds: ["MEED-A"], assigneeIds: ["DISP-ELEC-SM"], industryTags: ["Electricity"] };
 
 test("Baghdad bid dates include today and day 7, rejecting placeholders and impossible dates", (t) => {
   const { daysToBid, followUpRows } = fixture(t).load("./app/follow-up");
