@@ -28,9 +28,13 @@ For a **new, empty** database only, check the target database name in package.js
     npm ci
     npm run d1:migrate:remote
 
-For an existing installation, check which migrations are present and apply only missing migrations. On a database already at 0009, the new migration is idempotent.
+For existing installations at 0004 or later, the deployment workflow applies missing additive upgrades through 0011. It checks each 0007 and 0008 column independently, creates missing operational indexes and verifies all required tables and columns with zero-row queries. Failed inspection or verification stops deployment. No migration is triggered by a pull request.
 
-    npx wrangler d1 execute mssd_mtl_prod --file=drizzle/0010_internal_resources.sql --remote
+To rehearse using an initialized local D1 database, run the following command.
+
+    node scripts/upgrade-d1.mjs --local
+
+The production workflow uses the same script with `--remote` after `npm run check` passes. The database name is `mssd_mtl_prod`. Confirm the target and backup before a manual production upgrade.
 
 Before releasing, follow the [private data migration guide](docs/PRIVATE_DATA.md). The deployment workflow creates the table but never loads its contents. Merging to main triggers a production deployment.
 

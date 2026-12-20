@@ -177,7 +177,7 @@ test("supports audited email delivery without a separate navigation tab", async 
   assert.match(consoleSource, /preview-brief-card/);
   assert.match(consoleSource, /关联华为产品 \/ 方案/);
   assert.match(notifications, /buildOpportunityBrief/);
-  assert.match(notifications, /contact\.preferredMethod/);
+  assert.match(notifications, /contact\.phone/);
   assert.match(notifications, /ackUrl/);
   assert.match(actions, /&lang=\$\{lang\}/);
   assert.match(consoleSource, /PUSH AUDIT TRAIL/);
@@ -442,8 +442,10 @@ test("wires GitHub Actions MEED web-login ingestion into the platform", async ()
   assert.match(route, /MEED_INGEST_TOKEN/);
   assert.match(route, /UNAUTHORIZED/);
   assert.match(route, /ON CONFLICT\(id\) DO UPDATE/);
-  assert.match(route, /source_scan_runs/);
-  assert.match(route, /github-actions/);
+  const ingest = await read("../app/api/ingest-run.ts");
+  assert.match(route, /ingest<MeedIngestPayload>/);
+  assert.match(ingest, /source_scan_runs/);
+  assert.match(ingest, /github-actions/);
   assert.match(dataSource, /githubActionsCollector/);
   assert.match(consoleSource, /GitHub Actions MEED自动采集器/);
   assert.match(consoleSource, /requiredSecrets/);
@@ -684,7 +686,7 @@ test("exports opportunities with the internal response import template", async (
   assert.match(templateSource, /platformName: "Others"/);
   assert.match(templateSource, /key: "platform"[\s\S]*pickAllowed\(context\.platformName, responseTemplateDropdowns\.platformName, "Others"\)/);
   assert.match(templateSource, /CJK_TEXT/);
-  assert.match(templateSource, /responseLocation/);
+  assert.match(templateSource, /function responseCountry/);
   assert.match(templateSource, /locationMatchesCountry/);
   assert.match(templateSource, /must include Email or Telephone/);
   assert.match(templateSource, /countryProcurementFallback/);

@@ -35,10 +35,8 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
   const rationale = localized?.scoreRationale || analysis?.scoreRationale || "";
   const risks = localized?.risks?.length ? localized.risks : analysis?.risks || [];
   const actions = localized?.nextActions?.length ? localized.nextActions : analysis?.nextActions || [];
-  const evidence = localized?.evidence?.length ? localized.evidence : analysis?.evidence || [];
   const factsVsInference = localized?.factsVsInference || analysis?.factsVsInference || "";
   const textStyle = { lineHeight: 1.75, color: "#405b62", fontSize: 14, whiteSpace: "pre-wrap" as const };
-  const sectionStyle = { background: "#fff", border: "1px solid #dce7e3", borderRadius: 12, padding: "18px 20px", marginBottom: 14 };
   return <main style={{ minHeight: "100vh", background: "linear-gradient(135deg,#f3f8f7,#edf4f5 48%,#f8faf9)", padding: "32px 18px", color: "#15313a" }}>
     <div style={{ maxWidth: 1180, margin: "0 auto" }}>
       <header style={{ position: "relative", overflow: "hidden", borderRadius: 22, padding: "34px 38px", marginBottom: 20, color: "#fff", background: "linear-gradient(125deg,#102f3a,#075f64 58%,#0c8b83)", boxShadow: "0 18px 50px rgba(15,70,75,.22)" }}>

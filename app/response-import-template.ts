@@ -197,16 +197,6 @@ const countryRegion: Record<string, string> = {
 
 const CJK_TEXT = /[\u3400-\u9fff]/;
 
-const englishSourceNames: Array<[RegExp, string]> = [
-  [/MEED Projects/i, "MEED Projects"],
-  [/Jordan JONEPS|JONEPS/i, "Jordan JONEPS"],
-  [/South Refineries|SRC/i, "Iraq South Refineries Company"],
-  [/Ministry of Energy and Mineral Resources|MEMR/i, "Jordan Ministry of Energy and Mineral Resources"],
-  [/Lebanon Public Procurement Authority|PPA-LB/i, "Lebanon Public Procurement Authority"],
-  [/Lebanon CDR|CDR/i, "Lebanon Council for Development and Reconstruction"],
-  [/手工录入/i, "Manual Entry"],
-];
-
 const countryLocationFallback: Record<string, { state: string; city: string }> = {
   Iraq: { state: "Baghdad", city: "Baghdad" },
   Jordan: { state: "Amman", city: "Amman" },
@@ -310,23 +300,8 @@ function sourceUrl(item: Opportunity) {
   }
 }
 
-function englishSource(item: Opportunity) {
-  const url = sourceUrl(item);
-  if (url) return url;
-  const sourceText = `${item.source} ${item.id} ${item.titleEn}`;
-  return englishSourceNames.find(([pattern]) => pattern.test(sourceText))?.[1] ?? "Opportunity Insight Platform";
-}
-
 function responseCountry(item: Opportunity) {
   return pickAllowed(countryRegion[item.country] ?? item.country, responseTemplateDropdowns.countryRegion, "Iraq");
-}
-
-function responseLocation(item: Opportunity) {
-  const country = responseCountry(item);
-  const text = `${item.city} ${item.title} ${item.titleEn} ${item.source}`;
-  return locationRules.find(rule => rule.country === country && rule.test.test(text))
-    ?? countryLocationFallback[country]
-    ?? { state: "", city: "" };
 }
 
 function stripCjk(value: string, fallback: string) {
@@ -336,12 +311,6 @@ function stripCjk(value: string, fallback: string) {
 
 function englishOpportunityTitle(item: Opportunity) {
   return stripCjk(item.titleEn || item.title, `${responseCountry(item)} opportunity ${item.id}`);
-}
-
-function splitOwnerName(item: Opportunity, part: "first" | "last") {
-  const bits = item.owner.trim().split(/\s+/);
-  if (bits.length < 2) return "";
-  return part === "first" ? bits.slice(0, -1).join(" ") : bits.at(-1) ?? "";
 }
 
 function primaryContact(item: Opportunity) {
@@ -592,7 +561,7 @@ async function loadTemplateWorkbook(original?: File) {
     }
     return new Uint8Array(contents);
   }
-  const response = await fetch(RESPONSE_TEMPLATE_WORKBOOK_URL, { cache: "no-store" })
+  const response = await fetch(RESPONSE_TEMPLATE_WORKBOOK_URL, { cache: "no-store", signal: AbortSignal.timeout(20000) })
     .catch(() => { throw new ResponseTemplateError("network"); });
   if (response.status === 401 || response.status === 403 || response.redirected ||
       (response.ok && response.headers.get("content-type")?.includes("text/html"))) {

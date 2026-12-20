@@ -8,17 +8,28 @@ import { getNotificationConfiguration } from "./notifications";
 import { getCurrentAccountState, getLatestOpportunityRefreshAt, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPartnerShareableOpportunities, getPushJobs, getSourceScanRunCount, getSourceScanRuns } from "./actions";
 export const dynamic = "force-dynamic";
 
-async function safeDashboardLoad<T>(label: string, load: () => Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await load();
-  } catch (error) {
-    console.error(`[MTL] Dashboard data unavailable (${label}):`, error);
-    return fallback;
-  }
+function Unavailable() {
+  return <main className="account-screen"><section className="account-card" role="alert">
+    <h2>暂时无法读取数据</h2>
+    <p>请稍后重新加载。Data is temporarily unavailable. Please retry.</p>
+    <a className="primary" href="./">重新加载 / Retry</a>
+  </section></main>;
 }
 
 export default async function Home() {
-  const accountState = await getCurrentAccountState();
+  const missing = new Set<string>();
+  async function safeDashboardLoad<T>(label: string, load: () => Promise<T>, fallback: T): Promise<T> {
+    try {
+      return await load();
+    } catch {
+      console.error("[MTL] Dashboard data unavailable", label);
+      missing.add(label);
+      return fallback;
+    }
+  }
+  const accountState = await safeDashboardLoad("account", getCurrentAccountState, null);
+  if (!accountState) return <Unavailable/>;
+  if (accountState.pendingUnavailable) missing.add("approvals");
   if (!accountState.profile || accountState.profile.status !== "approved") {
     return <AccountGate authUser={accountState.authUser} profile={accountState.profile}/>;
   }
@@ -30,13 +41,16 @@ export default async function Home() {
 
   if (!accountState.profile.identityType.startsWith("huawei_")) {
     const partnerApprovedD1Opportunities = await safeDashboardLoad("partner-opportunities", () => getPartnerShareableOpportunities(), []);
+    if (missing.has("partner-opportunities")) return <Unavailable/>;
     return <PartnerPortal profile={accountState.profile} items={partnerApprovedD1Opportunities} latestOpportunityRefreshAt={latestOpportunityRefreshAt}/>;
   }
 
+  if (missing.has("opportunity-tracking")) return <Unavailable/>;
   // Load and hydrate the D1 opportunity catalog once per dashboard request.
   // Lead distributions and push jobs reuse it instead of re-reading every
   // opportunity row and reparsing solution_matches multiple times.
   const manualOpportunities = await safeDashboardLoad("manual-opportunities", () => getManualOpportunities(), []);
+  if (missing.has("manual-opportunities")) return <Unavailable/>;
   const [directory, leadDistributions, sourceScanRuns, sourceScanRunCount, pushJobs, collaborationActivity] = await Promise.all([
     safeDashboardLoad("partner-managers", () => internalPartnerDirectory(getDb()), partnerDirectory),
     safeDashboardLoad("lead-distributions", () => getLeadDistributions(manualOpportunities), []),
@@ -45,5 +59,5 @@ export default async function Home() {
     safeDashboardLoad("push-jobs", () => getPushJobs(manualOpportunities), []),
     safeDashboardLoad("collaboration-activity", () => getCollaborationActivity(), []),
   ]);
-  return <OpsConsole directory={directory} authUser={accountState.authUser} initialProfile={accountState.profile} initialPending={accountState.pending} initialManualOpportunities={manualOpportunities} initialLeadDistributions={leadDistributions} initialSourceScanRuns={sourceScanRuns} initialSourceScanRunCount={sourceScanRunCount} initialPushJobs={pushJobs} initialCollaborationActivity={collaborationActivity} initialOpportunityTracking={opportunityTracking} latestOpportunityRefreshAt={latestOpportunityRefreshAt} deliveryStatus={getNotificationConfiguration()}/>;
+  return <OpsConsole missingSections={[...missing]} directory={directory} initialProfile={accountState.profile} initialPending={accountState.pending} initialManualOpportunities={manualOpportunities} initialLeadDistributions={leadDistributions} initialSourceScanRuns={sourceScanRuns} initialSourceScanRunCount={sourceScanRunCount} initialPushJobs={pushJobs} initialCollaborationActivity={collaborationActivity} initialOpportunityTracking={opportunityTracking} latestOpportunityRefreshAt={latestOpportunityRefreshAt} deliveryStatus={getNotificationConfiguration()}/>;
 }

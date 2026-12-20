@@ -228,10 +228,11 @@ export async function getCurrentAccountState() {
       status: profile.status,
     }
     : null;
+  let pendingUnavailable = false;
   const pending = normalizedProfile?.identityType === "huawei_admin" && normalizedProfile.status === "approved"
-    ? await pendingRegistrationsFor(db)
+    ? await pendingRegistrationsFor(db).catch(() => { pendingUnavailable = true; return []; })
     : [];
-  return { authUser, profile: normalizedProfile, pending };
+  return { authUser, profile: normalizedProfile, pending, pendingUnavailable };
 }
 
 function siteUrl() {
@@ -495,7 +496,11 @@ export async function getWeeklyReportSnapshotById(id: string): Promise<{ snapsho
 export async function getWeeklyReportHistory() {
   const { profile, db } = await currentIdentity();
   assertWeeklyReportAccess(profile);
-  const rows = await db.select().from(weeklyReports).orderBy(desc(weeklyReports.createdAt)).limit(40);
+  const rows = await db.select({
+    id: weeklyReports.id, weekStart: weeklyReports.weekStart, weekEnd: weeklyReports.weekEnd,
+    audience: weeklyReports.audience, language: weeklyReports.language,
+    sendStatus: weeklyReports.sendStatus, createdAt: weeklyReports.createdAt,
+  }).from(weeklyReports).orderBy(desc(weeklyReports.createdAt)).limit(40);
   return rows.map(row => ({
     id: row.id, weekStart: row.weekStart, weekEnd: row.weekEnd, audience: row.audience,
     language: row.language, sendStatus: row.sendStatus, createdAt: row.createdAt.toISOString(),
@@ -710,10 +715,9 @@ export type CollaborationActivityView = {
 
 /** Live feed built from persisted audit events rather than the static demo activity list. */
 export async function getCollaborationActivity(): Promise<CollaborationActivityView[]> {
-  try {
-    const { profile, db } = await currentIdentity();
-    if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) return [];
-    const rows = await db.select({
+  const { profile, db } = await currentIdentity();
+  if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) return [];
+  const rows = await db.select({
     id: auditLogs.id,
     actorName: users.name,
     actorEmail: users.email,
@@ -737,7 +741,7 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     "source_scan.completed": { text: "历史模拟扫描", tone: "cyan" },
     "source_scan.scheduled_completed": { text: "历史模拟扫描", tone: "cyan" },
   };
-    return rows.map(row => {
+  return rows.map(row => {
     const label = labels[row.action] ?? { text: row.action.replace(/[._]/g, " "), tone: "cyan" as const };
     return {
       id: row.id,
@@ -746,11 +750,7 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
       time: (row.createdAt instanceof Date ? row.createdAt : new Date(row.createdAt as unknown as string | number)).toISOString(),
       tone: label.tone,
     };
-    });
-  } catch (error) {
-    console.error("[MTL] Collaboration activity unavailable:", error);
-    return [];
-  }
+  });
 }
 
 export async function getLeadDistributions(catalogOverride?: Opportunity[]) {
@@ -879,7 +879,7 @@ export async function getPushJobs(catalogOverride?: Opportunity[]) {
   const [rows, catalog, userRows] = await Promise.all([
     db.select().from(pushJobs).orderBy(desc(pushJobs.createdAt)).limit(80),
     catalogOverride ? Promise.resolve(catalogOverride) : allAvailableOpportunities(db),
-    db.select().from(users),
+    db.select({ id: users.id, name: users.name }).from(users),
   ]);
   const nameById = new Map(userRows.map(user => [user.id, user.name]));
   return rows.map(row => toPushJobView(row, catalog, nameById.get(row.actorId) ?? profile.name));

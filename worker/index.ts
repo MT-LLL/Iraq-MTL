@@ -109,7 +109,7 @@ function decodeJwtBytes(part: string) {
 
 async function accessKeys(teamDomain: string) {
   if (accessKeyCache?.domain === teamDomain && accessKeyCache.expiresAt > Date.now()) return accessKeyCache.keys;
-  const response = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`);
+  const response = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`, { signal: AbortSignal.timeout(4000) });
   if (!response.ok) throw new Error(`ACCESS_CERTS_${response.status}`);
   const body = await response.json() as { keys?: (JsonWebKey & { kid?: string })[] };
   const keys = Array.isArray(body.keys) ? body.keys : [];

@@ -1,3 +1,4 @@
+import { submitIngest } from "./submit-ingest.mjs";
 import { writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -28,12 +29,6 @@ const industryContextTerms = [
   "oil", "gas", "pipeline", "hospital", "airport", "rail", "road", "port", "ict", "cctv",
   "اتصالات", "شبكة", "ألياف", "كهرباء", "طاقة", "نفط", "غاز", "مستشفى", "مطار", "ميناء", "طريق", "سكك",
 ];
-
-function requiredEnv(name) {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-}
 
 function configuredChannels() {
   const raw = process.env.TELEGRAM_CHANNELS?.trim();
@@ -118,6 +113,7 @@ async function fetchPublicChannel(channelInfo) {
   for (let page = 0; page < maxPages; page++) {
     const url = `https://t.me/s/${channel}${before ? `?before=${before}` : ""}`;
     const response = await fetch(url, {
+      signal: AbortSignal.timeout(15000),
       headers: {
         "user-agent": "Mozilla/5.0 MTL Telegram Tender Radar/1.1",
         "accept-language": "en,ar;q=0.9",
@@ -142,7 +138,7 @@ async function fetchPublicChannel(channelInfo) {
 async function fetchViaBot() {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   if (!token) return [];
-  const response = await fetch(`https://api.telegram.org/bot${token}/getUpdates?allowed_updates=%5B%22channel_post%22%5D&limit=100`);
+  const response = await fetch(`https://api.telegram.org/bot${token}/getUpdates?allowed_updates=%5B%22channel_post%22%5D&limit=100`, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(`Telegram Bot API returned ${response.status}`);
   const data = await response.json();
   if (!data.ok) throw new Error(`Telegram Bot API error: ${JSON.stringify(data)}`);
@@ -194,6 +190,7 @@ async function translateRelevantRecords(records, errors) {
     try {
       const response = await fetch(`${endpoint}/chat/completions`, {
         method: "POST",
+        signal: AbortSignal.timeout(45000),
         headers: { "authorization": `Bearer ${apiKey}`, "content-type": "application/json" },
         body: JSON.stringify({
           model,
@@ -237,7 +234,7 @@ async function postPayload(payload) {
   const endpoint = process.env.TELEGRAM_INGEST_ENDPOINT?.trim()
     || (process.env.MSSD_SITE_URL?.trim() ? `${process.env.MSSD_SITE_URL.trim().replace(/\/$/, "")}/api/telegram-ingest` : "");
   if (!endpoint) throw new Error("Missing TELEGRAM_INGEST_ENDPOINT or MSSD_SITE_URL");
-  const token = process.env.NEWS_INGEST_TOKEN?.trim() || process.env.SOURCE_INGEST_TOKEN?.trim() || process.env.MEED_INGEST_TOKEN?.trim();
+  const token = process.env.SOURCE_INGEST_TOKEN?.trim() || process.env.NEWS_INGEST_TOKEN?.trim() || process.env.MEED_INGEST_TOKEN?.trim();
   if (!token) throw new Error("Missing NEWS_INGEST_TOKEN, SOURCE_INGEST_TOKEN or MEED_INGEST_TOKEN");
   const headers = {
     "content-type": "application/json",
@@ -247,10 +244,7 @@ async function postPayload(payload) {
     headers["CF-Access-Client-Id"] = process.env.CF_ACCESS_CLIENT_ID;
     headers["CF-Access-Client-Secret"] = process.env.CF_ACCESS_CLIENT_SECRET;
   }
-  const response = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload) });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`Ingest API returned ${response.status}: ${text.slice(0, 500)}`);
-  return JSON.parse(text);
+  return submitIngest(endpoint, headers, payload);
 }
 
 async function main() {
@@ -287,10 +281,10 @@ async function main() {
   const relevant = fetched.filter(looksRelevant).slice(0, maxMessages);
   const translatedRelevant = await translateRelevantRecords(relevant, errors);
   const payload = {
-    runId: `TG-TENDER-${new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 12)}`,
+    runId: `TG-TENDER-${new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 12)}-${crypto.randomUUID()}`,
     generatedAt: new Date().toISOString(),
     source: "Telegram Tender Radar",
-    status: errors.length && relevant.length ? "partial" : errors.length && !relevant.length ? "failed" : "completed",
+    status: errors.length ? (translatedRelevant.length ? "partial" : "failed") : "completed",
     stats: {
       channels: channels.length + (process.env.TELEGRAM_BOT_TOKEN ? 1 : 0),
       fetchedMessages: fetched.length,
