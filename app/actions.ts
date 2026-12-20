@@ -1,6 +1,7 @@
 "use server";
 
 import { buildReport, checkEdition, ranked, reportData, weeklyReportOpportunityView, type Edition, type Language, type WeeklyReportSnapshot } from "./reports";
+import { readSla } from "./follow-up";
 import { renderReport } from "./report-render";
 import { internalPartnerDirectory } from "./internal-resources";
 import { partnerBrief, partnerSafeOpportunities } from "./partner-brief";
@@ -59,6 +60,7 @@ export type LeadDistributionView = {
   status: string;
   requestNote: string;
   responseNote: string;
+  slaHours: number | null;
   requestedBy: string;
   requestedAt: string;
   respondedAt: string;
@@ -232,7 +234,7 @@ export async function getCurrentAccountState() {
   const pending = normalizedProfile?.identityType === "huawei_admin" && normalizedProfile.status === "approved"
     ? await pendingRegistrationsFor(db).catch(() => { pendingUnavailable = true; return []; })
     : [];
-  return { authUser, profile: normalizedProfile, pending, pendingUnavailable };
+  return { authUser, profile: normalizedProfile, pending, pendingUnavailable, loadedAt: Date.now() };
 }
 
 function siteUrl() {
@@ -285,10 +287,9 @@ function toPushJobView(row: StoredPushJob, catalog: Opportunity[], actorName = "
   };
 }
 
-function toDistributionView(row: StoredLeadDistribution, catalog: Opportunity[], requesterName = "Huawei MSSD") {
+function toDistributionView(row: StoredLeadDistribution, titleById: Map<string,string>, requesterName = "Huawei MSSD") {
   const opportunityIds = JSON.parse(row.opportunityIds || "[]") as string[];
   const industryTags = JSON.parse(row.industryTags || "[]") as string[];
-  const titleById = new Map(catalog.map(item => [item.id, item.titleEn || item.title]));
   return {
     id: row.id,
     opportunityIds,
@@ -301,6 +302,7 @@ function toDistributionView(row: StoredLeadDistribution, catalog: Opportunity[],
     status: row.status,
     requestNote: row.requestNote ?? "",
     responseNote: row.responseNote ?? "",
+    slaHours: readSla(row.metadata),
     requestedBy: requesterName,
     requestedAt: row.requestedAt.toISOString(),
     respondedAt: row.respondedAt?.toISOString() ?? "",
@@ -677,7 +679,7 @@ export async function createLeadDistribution(input: {
   if (!opportunityIds.length) throw new Error("OPPORTUNITY_REQUIRED");
   if (!industryTags.length) throw new Error("INDUSTRY_REQUIRED");
   if (!assigneeIds.length) throw new Error("ASSIGNEE_REQUIRED");
-  const catalog = await allAvailableOpportunities(db);
+  const { items: catalog } = await activeCatalog(db);
   const existingIds = new Set(catalog.map(item => item.id));
   if (!opportunityIds.every(id => existingIds.has(id))) throw new Error("UNKNOWN_OPPORTUNITY");
   const selectedOwners = industryDispatchDirectory.filter(owner => assigneeIds.includes(owner.id));
@@ -702,7 +704,8 @@ export async function createLeadDistribution(input: {
   } satisfies typeof leadDistributions.$inferInsert));
   await db.insert(leadDistributions).values(rows);
   await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: profile.id, action: "lead.distributed", entityType: "lead_distribution", entityId: rows[0].id, metadata: JSON.stringify({ count: rows.length, opportunityIds, industryTags, assigneeIds }), createdAt: now });
-  return { ok: true as const, distributions: rows.map(row => toDistributionView(row as StoredLeadDistribution, catalog, profile.name)) };
+  const titles = new Map(catalog.map(item => [item.id, item.titleEn || item.title]));
+  return { ok: true as const, distributions: rows.map(row => toDistributionView(row as StoredLeadDistribution, titles, profile.name)) };
 }
 
 export type CollaborationActivityView = {
@@ -732,6 +735,8 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     "opportunity.tracking.archived": { text: "将机会移入暂不跟踪", tone: "coral" },
     "opportunity.tracking.restored": { text: "恢复机会跟踪", tone: "green" },
     "opportunity.tracking.auto_archived_expired_milestone": { text: "系统按过期节点归档机会", tone: "coral" },
+    "lead.confirmed": { text: "确认接收线索", tone: "green" },
+    "lead.returned": { text: "退回线索并填写原因", tone: "coral" },
     "lead.distributed": { text: "发起机会协同分发", tone: "violet" },
     "push.sent": { text: "完成伙伴推送", tone: "cyan" },
     "push.failed": { text: "伙伴推送失败，需检查", tone: "coral" },
@@ -760,9 +765,12 @@ export async function getLeadDistributions(catalogOverride?: Opportunity[]) {
   // that server-side result rather than scanning and parsing every opportunity again.
   const [rows, catalog] = await Promise.all([
     db.select().from(leadDistributions).orderBy(desc(leadDistributions.requestedAt)),
-    catalogOverride ? Promise.resolve(catalogOverride) : allAvailableOpportunities(db),
+    catalogOverride ? Promise.resolve(catalogOverride) : db.select({
+      id: storedOpportunities.id, title: storedOpportunities.title, titleEn: storedOpportunities.titleEn,
+    }).from(storedOpportunities),
   ]);
-  return rows.map(row => toDistributionView(row, catalog, profile.name));
+  const titles = new Map(catalog.map(item => [item.id, item.titleEn || item.title]));
+  return rows.map(row => toDistributionView(row, titles, profile.name));
 }
 
 // Legacy manual and scheduled rows were projections, not collector results.
@@ -795,17 +803,29 @@ export async function getLatestOpportunityRefreshAt(): Promise<string | null> {
 
 export async function respondLeadDistribution(input: { id: string; decision: "confirmed" | "returned"; note?: string }) {
   const { profile, db } = await currentIdentity();
-  if (!profile || profile.status !== "approved") throw new Error("FORBIDDEN");
-  const rows = await db.select().from(leadDistributions).where(eq(leadDistributions.id, input.id)).limit(1);
-  const row = rows[0];
+  if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) throw new Error("FORBIDDEN");
+  const status = input.decision;
+  const note = input.note?.trim() ?? "";
+  if (!["confirmed","returned"].includes(status) || note.length > 500 || (status === "returned" && !note))
+    throw new Error("INVALID_FEEDBACK");
+  const [row] = await db.select().from(leadDistributions).where(eq(leadDistributions.id, input.id)).limit(1);
   if (!row) throw new Error("NOT_FOUND");
-  if (!profile.identityType.startsWith("huawei_")) throw new Error("HUAWEI_ONLY");
+  if (row.status !== "pending") return { ok: false as const, code: "ALREADY_RESPONDED" };
   const now = new Date();
-  const status = input.decision === "confirmed" ? "confirmed" : "returned";
-  await db.update(leadDistributions).set({ status, responseNote: input.note?.trim() || (status === "confirmed" ? "已确认接收并开始复核。" : "退回：需要补充行业或方案信息。"), respondedAt: now }).where(eq(leadDistributions.id, input.id));
-  await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: profile.id, action: `lead.${status}`, entityType: "lead_distribution", entityId: input.id, metadata: JSON.stringify({ assigneeId: row.assigneeId, opportunityIds: JSON.parse(row.opportunityIds || "[]") }), createdAt: now });
-  const catalog = await allAvailableOpportunities(db);
-  return { ok: true as const, distribution: toDistributionView({ ...row, status, responseNote: input.note?.trim() || "", respondedAt: now }, catalog, profile.name) };
+  const titles = await db.select({id: storedOpportunities.id, title: storedOpportunities.title, titleEn: storedOpportunities.titleEn})
+    .from(storedOpportunities).where(sql`${storedOpportunities.id} IN (SELECT value FROM json_each(${row.opportunityIds}))`);
+  // Both statements share the pending guard in one D1 transaction. Concurrent decisions
+  // can neither overwrite the first response nor create a second audit event.
+  const [, result] = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata,created_at)
+      SELECT ?, ?, ?, 'lead_distribution', id, ?, ? FROM lead_distributions WHERE id=? AND status='pending'`)
+      .bind(crypto.randomUUID(), profile.id, `lead.${status}`, JSON.stringify({assigneeId: row.assigneeId, opportunityIds: JSON.parse(row.opportunityIds)}), now.getTime(), row.id),
+    env.DB.prepare("UPDATE lead_distributions SET status=?, response_note=?, responded_at=? WHERE id=? AND status='pending'")
+      .bind(status, note, now.getTime(), row.id),
+  ]);
+  if (!result.meta.changes) return { ok: false as const, code: "ALREADY_RESPONDED" };
+  return { ok: true as const, distribution: toDistributionView({ ...row, status, responseNote: note, respondedAt: now },
+    new Map(titles.map(item => [item.id, item.titleEn || item.title]))) };
 }
 
 export async function recordPush(input: {

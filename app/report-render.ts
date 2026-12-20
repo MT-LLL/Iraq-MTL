@@ -12,10 +12,23 @@ export function reportMetrics(snapshot: WeeklyReportSnapshot, audience: Edition,
           [zh ? "邮件发送成功" : "Emails sent", snapshot.emailSent] as [string, number],
           [zh ? "伙伴已确认" : "Partner acknowledged", snapshot.partnerAcknowledged] as [string, number],
           [zh ? "伙伴待响应" : "Partner pending", snapshot.partnerPending] as [string, number],
-          [zh ? "内部分发退回" : "Internal returns", snapshot.partnerReturned] as [string, number],
+          [zh ? "本周退回（含往期分发）" : "Returns incl. earlier tasks", snapshot.partnerReturned] as [
+            string,
+            number,
+          ],
         ]
       : []),
   ];
+  const tasks = snapshot.dispatch;
+  if (audience === "internal" && tasks) {
+    metrics.push(
+      [zh ? "本周新分发任务" : "Dispatched this week", tasks.total],
+      [zh ? "其中已接收" : "Of these, accepted", tasks.confirmed],
+      [zh ? "其中已退回" : "Of these, returned", tasks.returned],
+      [zh ? "其中待响应" : "Of these, pending", tasks.pending],
+      [zh ? "待响应中已超时" : "Pending past deadline", tasks.overdue],
+    );
+  }
   return metrics;
 }
 
@@ -29,7 +42,8 @@ export function renderReport(snapshot: WeeklyReportSnapshot, audience: Edition, 
     );
   const metricCells = metrics
     .map(
-      ([label, value]) =>
+      ([label, value], index) =>
+        (index && index % 3 === 0 ? "</tr><tr>" : "") +
         `<td style="padding:12px;border:1px solid #dce7e5;background:#f6faf9;font:12px Arial;color:#5b7078">${safe(label)}<br><strong style="font-size:22px;color:#123746">${value}</strong></td>`,
     )
     .join("");

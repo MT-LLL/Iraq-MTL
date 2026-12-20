@@ -1,0 +1,480 @@
+"use client";
+
+import { useState } from "react";
+import type { Opportunity } from "./data";
+import type { LeadDistributionView } from "./actions";
+import { dueTime, funnel, overdue, type Channel, type FollowUp } from "./follow-up";
+
+type Lang = "zh" | "en";
+const labels = {
+  check: ["核实截止日期", "Verify deadline"],
+  chase: ["跟进超时任务", "Follow up overdue"],
+  reroute: ["重新分发", "Reassign"],
+  pending: ["查看待确认", "View pending"],
+  dispatch: ["分发确认", "Dispatch"],
+  bid: ["核对投标准备", "Review bid"],
+  review: ["复核机会", "Review opportunity"],
+};
+export function actionLabel(lang: Lang, action: FollowUp["action"]) {
+  return labels[action][lang === "zh" ? 0 : 1];
+}
+
+const channels: Channel[] = ["meed", "government", "telegram", "other"];
+const groups = {
+  attention: ["需跟进", "To review"],
+  urgent: ["7 天内截止", "Due in 7 days"],
+  late: ["确认超时", "Overdue"],
+  returned: ["退回待处理", "Returned"],
+  unassigned: ["重点未分发", "Priority unrouted"],
+  expired: ["已过截止日", "Past deadline"],
+  all: ["全部", "All"],
+};
+type Filter = keyof typeof groups;
+const match = (row: FollowUp, filter: Filter) =>
+  filter === "all" || (filter === "late" ? row.late.length > 0 : row[filter]);
+
+function Pager({
+  total,
+  offset,
+  move,
+  zh,
+}: {
+  total: number;
+  offset: number;
+  move: (offset: number) => void;
+  zh: boolean;
+}) {
+  if (total <= 5) return null;
+  return (
+    <div className="fu-pages">
+      <button disabled={!offset} onClick={() => move(offset - 5)}>
+        {zh ? "上一页" : "Previous"}
+      </button>
+      <span>
+        {offset + 1}–{Math.min(total, offset + 5)} / {total}
+      </span>
+      <button disabled={offset + 5 >= total} onClick={() => move(offset + 5)}>
+        {zh ? "下一页" : "Next"}
+      </button>
+    </div>
+  );
+}
+const pageStart = (offset: number, total: number) =>
+  Math.min(offset, 5 * Math.floor(Math.max(0, total - 1) / 5));
+
+export function useFollowUpFilters() {
+  const [channel, setChannel] = useState<Channel | "all">("all");
+  const [filter, setFilter] = useState<Filter>("attention");
+  const [offset, setOffset] = useState(0);
+  const [market, setMarket] = useState("");
+  return { channel, setChannel, filter, setFilter, offset, setOffset, market, setMarket };
+}
+
+export function FollowUpPanel({
+  controls,
+  lang,
+  rows,
+  open,
+  dispatch,
+  queue,
+}: {
+  lang: Lang;
+  controls: ReturnType<typeof useFollowUpFilters>;
+  rows: FollowUp[];
+  open: (item: Opportunity) => void;
+  dispatch: (item: Opportunity) => void;
+  queue: (id: string) => void;
+}) {
+  const zh = lang === "zh";
+  const { channel, setChannel, filter, setFilter, offset, setOffset, market, setMarket } = controls;
+  const names = {
+    meed: "MEED",
+    government: zh ? "政府公告" : "Government",
+    telegram: "Telegram",
+    other: zh ? "手工及其他" : "Other / manual",
+  };
+  const pool = market ? rows.filter((r) => r.item.country === market) : rows;
+  const subset = channel === "all" ? pool : pool.filter((r) => r.source === channel);
+  const visible = subset.filter((r) => match(r, filter));
+  const start = pageStart(offset, visible.length);
+  const metrics = funnel(subset);
+  const percent = (rate: number | null) => (rate === null ? "—" : rate + "%");
+  return (
+    <section id="follow-up" className="panel fu-panel">
+      <header>
+        <div>
+          <span className="section-kicker">LEAD FOLLOW-UP</span>
+          <h2>{zh ? "机会分发与跟进" : "Dispatch & follow-up"}</h2>
+        </div>
+        <select
+          aria-label={zh ? "跟进市场" : "Market"}
+          value={market}
+          onChange={(e) => {
+            setMarket(e.target.value);
+            setOffset(0);
+            setChannel("all");
+          }}
+        >
+          <option value="">{zh ? "全部市场" : "All markets"}</option>
+          {["伊拉克", "约旦", "黎巴嫩"].map((country, i) => (
+            <option value={country} key={country}>
+              {zh ? country : ["Iraq", "Jordan", "Lebanon"][i]}
+            </option>
+          ))}
+        </select>
+      </header>
+      <div className="fu-layout">
+        <aside>
+          <h3>{zh ? "来源表现" : "Source performance"}</h3>
+          <p>{zh ? "已接收 / 已分发 · 按机会去重" : "Accepted / dispatched · unique opportunities"}</p>
+          {(["all", ...channels] as const).map((key) => {
+            const summary = funnel(key === "all" ? pool : pool.filter((r) => r.source === key));
+            return (
+              <button
+                key={key}
+                aria-pressed={key === channel}
+                onClick={() => {
+                  setChannel(key);
+                  setOffset(0);
+                  setFilter("all");
+                }}
+              >
+                <span>{key === "all" ? (zh ? "全部来源" : "All sources") : names[key]}</span>
+                <small>
+                  {summary.confirmed} / {summary.assigned}
+                </small>
+                <strong>{percent(summary.rate)}</strong>
+                <i>
+                  <b style={{ width: (summary.rate ?? 0) + "%" }} />
+                </i>
+              </button>
+            );
+          })}
+          <p>
+            {zh
+              ? "每位责任人取最近一次分发结果。至少一人接收即计为已接收。破折号表示尚未分发。"
+              : "Latest assignment per owner. One acceptance counts the opportunity. A dash means no dispatches."}
+          </p>
+        </aside>
+        <div className="fu-work">
+          <div className="fu-funnel">
+            {[
+              [zh ? "跟踪中" : "Tracked", metrics.total],
+              [zh ? "已分发" : "Dispatched", metrics.assigned],
+              [zh ? "已接收" : "Accepted", metrics.confirmed],
+              [zh ? "接收率" : "Acceptance", percent(metrics.rate)],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <small>{label}</small>
+                <strong>{value}</strong>
+              </div>
+            ))}
+          </div>
+          <div className="fu-tabs">
+            {(Object.keys(groups) as Filter[]).map((key) => (
+              <button
+                key={key}
+                aria-pressed={filter === key}
+                onClick={() => {
+                  setFilter(key);
+                  setOffset(0);
+                }}
+              >
+                {groups[key][zh ? 0 : 1]} <b>{subset.filter((r) => match(r, key)).length}</b>
+              </button>
+            ))}
+          </div>
+          {visible.slice(start, start + 5).map((row) => {
+            const { item, action } = row;
+            const task =
+              row.pending[0] ?? row.current.find((t) => t.status === "confirmed") ?? row.current[0];
+            const next = () => {
+              if (action === "chase" || action === "pending") queue(item.id);
+              else if (action === "dispatch" || action === "reroute") dispatch(item);
+              else open(item);
+            };
+            return (
+              <article key={item.id}>
+                <div>
+                  <button className="fu-title" onClick={() => open(item)}>
+                    {zh ? item.title : item.titleEn}
+                  </button>
+                  <p>
+                    {[
+                      item.priority,
+                      names[row.source],
+                      row.days !== null ? item.deadline : null,
+                      task?.assigneeName,
+                      row.late.length
+                        ? zh
+                          ? row.late.length + " 项超时"
+                          : row.late.length + " overdue"
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {row.returned && (
+                    <p>
+                      {task?.responseNote}{" "}
+                      <button onClick={() => queue(item.id)}>{zh ? "查看退回记录" : "View returns"}</button>
+                    </p>
+                  )}
+                  {!!row.pending.length && row.expired && (
+                    <button onClick={() => queue(item.id)}>{zh ? "查看待确认" : "View pending"}</button>
+                  )}
+                </div>
+                <button className="fu-next" onClick={next}>
+                  {actionLabel(lang, action)} ↗
+                </button>
+              </article>
+            );
+          })}
+          {!visible.length && (
+            <p role="status">{zh ? "当前筛选下没有机会。" : "No opportunities match these filters."}</p>
+          )}
+          <Pager total={visible.length} offset={start} move={setOffset} zh={zh} />
+          <p>
+            {zh
+              ? "按巴格达日期计算，含今天和第 7 天。重点未分发指尚未过期且未分发的 P0 / P1。各类可重叠。"
+              : "Baghdad dates, today through day 7. Priority means unexpired, undispatched P0 / P1. Categories can overlap."}
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+type Decision = "confirmed" | "returned";
+export type Respond = (task: LeadDistributionView, decision: Decision, note: string) => Promise<void>;
+
+function Task({
+  task,
+  zh,
+  now,
+  respond,
+}: {
+  task: LeadDistributionView;
+  zh: boolean;
+  now: number;
+  respond: Respond;
+}) {
+  const [decision, setDecision] = useState<Decision | null>(null);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const late = overdue(task, now);
+  const by = dueTime(task);
+  const time = (stamp: number) =>
+    new Date(stamp).toLocaleString(zh ? "zh-CN" : "en-GB", {
+      timeZone: "Asia/Baghdad",
+      dateStyle: "short",
+      timeStyle: "short",
+    });
+  const status =
+    task.status === "confirmed"
+      ? zh
+        ? "已接收"
+        : "Accepted"
+      : task.status === "returned"
+        ? zh
+          ? "已退回"
+          : "Returned"
+        : late
+          ? zh
+            ? "已超时"
+            : "Overdue"
+          : zh
+            ? "待确认"
+            : "Pending";
+  const reason =
+    decision === "returned"
+      ? zh
+        ? "退回原因及需要补充的信息（必填）"
+        : "Reason and missing details (required)"
+      : zh
+        ? "下一步计划（选填）"
+        : "Next step (optional)";
+  return (
+    <article className="fu-task">
+      <div>
+        <strong>{task.opportunityTitles.join(" / ")}</strong>
+        <p>
+          {task.opportunityIds.join(", ")} · {task.industryTags.join(" / ")}
+        </p>
+        <p>
+          {task.assigneeName} · {task.assigneeRole} · {time(Date.parse(task.requestedAt))}
+        </p>
+        <p>{task.requestNote}</p>
+        {task.responseNote && (
+          <p>
+            <b>{zh ? "反馈" : "Response"}</b> · {task.responseNote}
+          </p>
+        )}
+      </div>
+      <div>
+        <b className={late ? "fu-late" : ""}>{status}</b>
+        <p>{by === null ? (zh ? "未设置时限" : "No time limit") : (zh ? "确认截止 " : "Due ") + time(by)}</p>
+        {task.respondedAt ? <p>{time(Date.parse(task.respondedAt))}</p> : null}
+        {task.status === "pending" && !decision && (
+          <div className="fu-tabs">
+            <button onClick={() => setDecision("returned")}>{zh ? "退回" : "Return"}</button>
+            <button className="fu-next" onClick={() => setDecision("confirmed")}>
+              {zh ? "确认接收" : "Accept"}
+            </button>
+          </div>
+        )}
+      </div>
+      {task.status === "pending" && decision && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (saving || (decision === "returned" && !note.trim())) return;
+            setSaving(true);
+            try {
+              await respond(task, decision, note.trim());
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          <label>
+            {reason}
+            <textarea
+              maxLength={500}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              required={decision === "returned"}
+            />
+          </label>
+          <div className="fu-tabs">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                setNote("");
+                setDecision(null);
+              }}
+            >
+              {zh ? "取消" : "Cancel"}
+            </button>
+            <button
+              type="submit"
+              className="fu-next"
+              disabled={saving || (decision === "returned" && !note.trim())}
+            >
+              {decision === "returned"
+                ? zh
+                  ? "提交退回"
+                  : "Submit return"
+                : zh
+                  ? "提交接收"
+                  : "Submit acceptance"}
+            </button>
+          </div>
+        </form>
+      )}
+    </article>
+  );
+}
+
+export function DispatchQueue({
+  tasks,
+  lang,
+  now,
+  respond,
+  target,
+  back,
+  clear,
+}: {
+  tasks: LeadDistributionView[];
+  lang: Lang;
+  now: number;
+  respond: Respond;
+  target: string;
+  back: () => void;
+  clear: () => void;
+}) {
+  const [filter, setFilter] = useState("all");
+  const [owner, setOwner] = useState("");
+  const [offset, setOffset] = useState(0);
+  const zh = lang === "zh";
+  const pool = tasks.filter(
+    (t) => (!target || t.opportunityIds.includes(target)) && (!owner || t.assigneeId === owner),
+  );
+  const options = [
+    ["all", zh ? "全部" : "All"],
+    ["overdue", zh ? "超时" : "Overdue"],
+    ["pending", zh ? "待确认" : "Pending"],
+    ["confirmed", zh ? "已接收" : "Accepted"],
+    ["returned", zh ? "已退回" : "Returned"],
+  ];
+  const matches = (t: LeadDistributionView, key: string) =>
+    key === "all" || (key === "overdue" ? overdue(t, now) : t.status === key);
+  const rows = pool
+    .filter((t) => matches(t, filter))
+    .sort(
+      (a, b) =>
+        Number(overdue(b, now)) - Number(overdue(a, now)) ||
+        Number(b.status === "pending") - Number(a.status === "pending") ||
+        (a.status === "pending" && b.status === "pending"
+          ? (dueTime(a) ?? Infinity) - (dueTime(b) ?? Infinity)
+          : b.requestedAt.localeCompare(a.requestedAt)),
+    );
+  const start = pageStart(offset, rows.length);
+  const owners = new Map(tasks.map((t) => [t.assigneeId, t.assigneeName]));
+  return (
+    <section id="task-queue" className="panel fu-panel">
+      <header>
+        <div>
+          <span className="section-kicker">CONFIRMATION QUEUE</span>
+          <h2>{zh ? "确认队列" : "Confirmation queue"}</h2>
+        </div>
+        <select
+          aria-label={zh ? "责任人" : "Assignee"}
+          value={owner}
+          onChange={(e) => {
+            setOwner(e.target.value);
+            setOffset(0);
+          }}
+        >
+          <option value="">{zh ? "全部责任人" : "All assignees"}</option>
+          {[...owners].map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </header>
+      <button onClick={back}>← {zh ? "返回经营总览" : "Back to follow-up"}</button>
+      {target && (
+        <button onClick={clear}>
+          {target} × {zh ? "清除机会筛选" : "Clear opportunity filter"}
+        </button>
+      )}
+      <div className="fu-tabs">
+        {options.map(([key, label]) => (
+          <button
+            key={key}
+            aria-pressed={filter === key}
+            onClick={() => {
+              setFilter(key);
+              setOffset(0);
+            }}
+          >
+            {label} <b>{pool.filter((t) => matches(t, key)).length}</b>
+          </button>
+        ))}
+      </div>
+      <p>
+        {zh
+          ? "按巴格达时间显示。每条任务的决定适用于其中列出的全部机会，提交后无法更改。"
+          : "Baghdad time. Decisions apply to every opportunity listed in a task and are final."}
+      </p>
+      {rows.slice(start, start + 5).map((task) => (
+        <Task key={task.id} task={task} zh={zh} now={now} respond={respond} />
+      ))}
+      {!rows.length && <p>{zh ? "暂无匹配的任务" : "No matching tasks"}</p>}
+      <Pager total={rows.length} offset={start} move={setOffset} zh={zh} />
+    </section>
+  );
+}

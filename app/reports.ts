@@ -4,6 +4,7 @@ import { leadDistributions, pushJobs } from "../db/schema";
 import { activeCatalog, parseJson, type Database } from "./catalog";
 import type { Opportunity } from "./data";
 import { partnerBrief } from "./partner-brief";
+import { dispatchSummary } from "./follow-up";
 
 export type Edition = "internal" | "partner";
 export type Language = "zh" | "en";
@@ -19,6 +20,7 @@ export type WeeklyReportSnapshot = {
   partnerAcknowledged: number;
   partnerPending: number;
   partnerReturned: number;
+  dispatch?: ReturnType<typeof dispatchSummary>;
   keyProgress?: string;
   progressNotes?: string;
   nextSteps?: string;
@@ -49,12 +51,14 @@ export function checkEdition(audience: Edition, language: Language) {
 
 export async function reportData(db: Database, weekStart: string, weekEnd: string) {
   const { from, until } = reportPeriod(weekStart, weekEnd);
-  const [catalog, pushes, returns] = await Promise.all([
+  const [catalog, pushes, returns, tasks] = await Promise.all([
     activeCatalog(db),
     db
       .select({ audience: pushJobs.audience, status: pushJobs.status, metadata: pushJobs.metadata })
       .from(pushJobs)
-      .where(and(eq(pushJobs.channel, "email"), gte(pushJobs.createdAt, from), lt(pushJobs.createdAt, until))),
+      .where(
+        and(eq(pushJobs.channel, "email"), gte(pushJobs.createdAt, from), lt(pushJobs.createdAt, until)),
+      ),
     db
       .select({ id: leadDistributions.id })
       .from(leadDistributions)
@@ -65,6 +69,15 @@ export async function reportData(db: Database, weekStart: string, weekEnd: strin
           lt(leadDistributions.respondedAt, until),
         ),
       ),
+    db
+      .select({
+        requestedAt: leadDistributions.requestedAt,
+        respondedAt: leadDistributions.respondedAt,
+        status: leadDistributions.status,
+        metadata: leadDistributions.metadata,
+      })
+      .from(leadDistributions)
+      .where(and(gte(leadDistributions.requestedAt, from), lt(leadDistributions.requestedAt, until))),
   ]);
   const delivered = pushes.filter((job) => job.status === "sent" || job.status === "acknowledged");
   const partner = delivered.filter((job) => job.audience === "partner");
@@ -88,6 +101,7 @@ export async function reportData(db: Database, weekStart: string, weekEnd: strin
     partnerAcknowledged: acknowledged,
     partnerPending: partner.length - acknowledged,
     partnerReturned: returns.length,
+    dispatch: dispatchSummary(tasks, until, Date.now()),
   };
 }
 
@@ -113,7 +127,9 @@ export function buildReport(
   const internal = audience === "internal";
   const byId = new Map(active.map((item) => [item.id, item]));
   const requested = edits?.topOpportunities?.filter((row) => row.id).slice(0, 5);
-  const ids = requested ? [...new Set(requested.map((row) => row.id))] : active.slice(0, 5).map((item) => item.id);
+  const ids = requested
+    ? [...new Set(requested.map((row) => row.id))]
+    : active.slice(0, 5).map((item) => item.id);
   const topOpportunities = ids.flatMap((id) => {
     const item = byId.get(id);
     if (!item) {
@@ -145,6 +161,7 @@ export function buildReport(
     partnerAcknowledged: internal ? data.partnerAcknowledged : 0,
     partnerPending: internal ? data.partnerPending : 0,
     partnerReturned: internal ? data.partnerReturned : 0,
+    ...(internal && { dispatch: data.dispatch }),
     keyProgress: note(edits?.keyProgress),
     progressNotes: note(edits?.progressNotes),
     nextSteps: note(edits?.nextSteps),

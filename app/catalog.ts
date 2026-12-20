@@ -1,6 +1,7 @@
 import { opportunities as storedOpportunities, opportunityTracking, opportunityContacts } from "../db/schema";
 import type { getDb } from "../db";
 import type { Country, Opportunity, OpportunityContact, SavedOpportunityAnalysis } from "./data";
+import { daysToBid } from "./follow-up";
 import { scoreOpportunity } from "./opportunity-scoring";
 
 export type Database = ReturnType<typeof getDb>;
@@ -12,7 +13,7 @@ export function toClientOpportunity(
   contactsCount = 0,
 ): Opportunity {
   const deadline = row.bidDeadline ? row.bidDeadline.toISOString().slice(0, 10) : "待公布";
-  const daysLeft = row.bidDeadline ? Math.ceil((row.bidDeadline.getTime() - Date.now()) / 86400000) : null;
+  const daysLeft = daysToBid(deadline, Date.now());
   const source = `${row.sourceName}${row.sourceUrl ? ` · ${row.sourceUrl}` : ""}`;
   const savedAiAnalysis = parseJson<{
     solutions?: Array<{ domain: string; name: string; fit: number; rationale: string; evidence: string }>;

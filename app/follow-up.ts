@@ -1,0 +1,152 @@
+import type { LeadDistributionView } from "./actions";
+import type { Opportunity } from "./data";
+
+const hour = 3600000;
+const day = 24 * hour;
+export function readSla(metadata: string): number | null {
+  try {
+    const hours = JSON.parse(metadata)?.slaHours;
+    return Number.isFinite(hours) && hours > 0 && hours <= 8760 ? hours : null;
+  } catch {
+    return null;
+  }
+}
+
+export function dueTime(task: Pick<LeadDistributionView, "requestedAt" | "slaHours">) {
+  const requested = Date.parse(task.requestedAt);
+  return task.slaHours && Number.isFinite(requested) ? requested + task.slaHours * hour : null;
+}
+
+export function overdue(task: LeadDistributionView, now: number) {
+  const due = dueTime(task);
+  return task.status === "pending" && due !== null && due < now;
+}
+
+// Bid dates are calendar dates. A bid due today stays open through the Baghdad day.
+export function daysToBid(deadline: string, now: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return null;
+  const date = Date.parse(deadline + "T00:00:00Z");
+  if (!Number.isFinite(date) || new Date(date).toISOString().slice(0, 10) !== deadline) return null;
+  return date / day - Math.floor((now + 3 * hour) / day);
+}
+
+function channel(item: Opportunity) {
+  if (item.id.startsWith("MEED-")) return "meed";
+  if (item.id.startsWith("TG-")) return "telegram";
+  if (item.id.startsWith("IQGOV-")) return "government";
+  return "other";
+}
+
+export type Channel = ReturnType<typeof channel>;
+export function followUpRows(items: Opportunity[], tasks: LeadDistributionView[], now: number) {
+  const byId = new Map<string, LeadDistributionView[]>();
+  for (const task of tasks) {
+    for (const id of new Set(task.opportunityIds)) {
+      const list = byId.get(id) ?? [];
+      list.push(task);
+      byId.set(id, list);
+    }
+  }
+  return items
+    .map((item) => {
+      const history = byId.get(item.id) ?? [];
+      // Each owner has an independent decision. New assignments supersede their prior return.
+      const latest = new Map<string, LeadDistributionView>();
+      for (const task of history) {
+        const prev = latest.get(task.assigneeId);
+        if (!prev || task.requestedAt > prev.requestedAt) latest.set(task.assigneeId, task);
+      }
+      const current = [...latest.values()];
+      const pending = history
+        .filter((t) => t.status === "pending")
+        .sort((a, b) => (dueTime(a) ?? Infinity) - (dueTime(b) ?? Infinity));
+      const confirmed = current.some((t) => t.status === "confirmed");
+      const returned = current.length > 0 && !pending.length && current.every((t) => t.status === "returned");
+      const assigned = history.length > 0;
+      const late = pending.filter((t) => overdue(t, now));
+      const days = daysToBid(item.deadline, now);
+      const urgent = days !== null && days >= 0 && days <= 7;
+      const expired = days !== null && days < 0;
+      const high = item.priority === "P0" || item.priority === "P1";
+      const unassigned = !assigned && high && !expired;
+      const action = expired
+        ? "check"
+        : late.length
+          ? "chase"
+          : returned
+            ? "reroute"
+            : pending.length
+              ? "pending"
+              : !assigned
+                ? "dispatch"
+                : urgent
+                  ? "bid"
+                  : "review";
+      const attention = urgent || expired || !!late.length || returned || unassigned;
+      return {
+        item,
+        source: channel(item),
+        urgent,
+        expired,
+        days,
+        assigned,
+        high,
+        unassigned,
+        confirmed,
+        returned,
+        pending,
+        late,
+        attention,
+        action,
+        current,
+      } as const;
+    })
+    .sort(
+      (a, b) =>
+        Number(b.urgent) - Number(a.urgent) ||
+        (a.urgent && b.urgent ? a.days! - b.days! : 0) ||
+        Number(!!b.late.length) - Number(!!a.late.length) ||
+        Number(b.returned) - Number(a.returned) ||
+        Number(b.unassigned) - Number(a.unassigned) ||
+        Number(b.expired) - Number(a.expired) ||
+        b.item.score - a.item.score ||
+        a.item.id.localeCompare(b.item.id),
+    );
+}
+
+export type FollowUp = ReturnType<typeof followUpRows>[number];
+
+export function funnel(rows: FollowUp[]) {
+  const assigned = rows.filter((r) => r.assigned).length;
+  const confirmed = rows.filter((r) => r.confirmed).length;
+  return {
+    total: rows.length,
+    high: rows.filter((r) => r.high).length,
+    assigned,
+    confirmed,
+    rate: assigned ? Math.round((confirmed * 100) / assigned) : null,
+  };
+}
+
+// Weekly report counts tasks, frozen at period end even if the report is regenerated later.
+type WeeklyTask = { requestedAt: Date; respondedAt: Date | null; metadata: string; status: string };
+export function dispatchSummary(tasks: WeeklyTask[], until: Date, now: number) {
+  const cutoff = Math.min(until.getTime(), now + 1);
+  let confirmed = 0,
+    returned = 0,
+    overdue = 0,
+    total = 0;
+  for (const task of tasks) {
+    const start = task.requestedAt.getTime();
+    if (start >= cutoff) continue;
+    total++;
+    const responded = task.respondedAt && task.respondedAt.getTime() < cutoff;
+    if (responded && task.status === "confirmed") confirmed++;
+    else if (responded && task.status === "returned") returned++;
+    else {
+      const hours = readSla(task.metadata);
+      if (hours && start + hours * hour < cutoff - 1) overdue++;
+    }
+  }
+  return { total, confirmed, returned, pending: total - confirmed - returned, overdue };
+}

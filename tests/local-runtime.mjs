@@ -36,15 +36,17 @@ export function fixture(t, previewTemplate = "") {
         async raw() {
           return statement.all(...values).map((row) => Object.values(row));
         },
-        async run() {
-          return statement.run(...values);
+        run() {
+          const result = statement.run(...values);
+          return { ...result, meta: { changes: result.changes } };
         },
       };
     },
     async batch(statements) {
       sql.exec("BEGIN");
       try {
-        const results = await Promise.all(statements.map((stmt) => stmt.run()));
+        // SQLite executes the entire batch before another request may start.
+        const results = statements.map((stmt) => stmt.run());
         sql.exec("COMMIT");
         return results;
       } catch (e) {
