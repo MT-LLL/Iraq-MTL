@@ -6,6 +6,7 @@ import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportuni
 import type { AppProfile } from "./AccountGate";
 import { addedRange, allDates, baghdadDate, matchesAddedDate, type AddedFilter } from "./radar-date";
 import { RadarDateFilter } from "./RadarDateFilter";
+import { OpportunityTabs, type OpportunityTab } from "./OpportunityTabs";
 import { EPlusDialog } from "./EPlusDialog";
 import { ReadingToggle } from "./ReadingToggle";
 import { LogoutButton } from "./LogoutButton";
@@ -377,7 +378,7 @@ function OpportunityList({ today, items, activeId, selectedIds, lang, canInterna
 }
 
 function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, onClose, onAnalyze, tracking, onEPlus }: { tracking?: OpportunityTrackingView; onEPlus: () => void; item: Opportunity; lang: Lang; canInternal: boolean; onShare: () => void; onDispatch: () => void; onGolden: () => void; onClose: () => void; onAnalyze: () => Promise<void> }) {
-  const [tab, setTab] = useState<"insight" | "score" | "contacts" | "evidence" | "actions" | "milestones" | "updates" | "latest">("insight");
+  const [tab, setTab] = useState<OpportunityTab>("insight");
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState("");
   const contact = contactStatus(item, lang);
@@ -402,6 +403,9 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
         }
       : undefined;
   
+  const tabPanel = {
+    role: "tabpanel", id: "detail-tab-panel", "aria-labelledby": `detail-tab-${tab}`, tabIndex: 0,
+  };
   const availableTabs = canInternal
     ? ([['insight',tr(lang,'AI 洞察','AI Insight')],['score',tr(lang,'评分拆解','Score Breakdown')],['contacts',tr(lang,'联系人','Contacts')],['evidence',tr(lang,'来源证据','Evidence')],['actions',tr(lang,'行动计划','Action Plan')],['milestones',tr(lang,'关键项目里程碑','Key project milestones')],['updates',tr(lang,'新闻与进展更新','News and updates')],['latest',tr(lang,'最新新闻','Latest news')]] as const)
     : ([['insight',tr(lang,'线索全貌','Lead Overview')],['contacts',tr(lang,'联系人','Contacts')],['evidence',tr(lang,'公开来源','Public Sources')],['actions',tr(lang,'伙伴动作','Partner Actions')],['milestones',tr(lang,'关键项目里程碑','Key project milestones')],['updates',tr(lang,'新闻与进展更新','News and updates')],['latest',tr(lang,'最新新闻','Latest news')]] as const);
@@ -419,13 +423,10 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
 
       {!canInternal ? <div className="partner-access-notice"><strong>{tr(lang,"伙伴受限视图","Partner restricted view")}</strong><span>{tr(lang,"已隐藏内部评分、赢单判断、竞争态势、机会Owner、其他伙伴与金种子审批信息；如需更多背景，请通过伙伴经理申请。","Internal score, win assessment, competition, opportunity owner, other partners and golden-seed approval information are hidden. Request more context through the partner manager.")}</span></div> : null}
 
-      <div className="detail-tabs" role="tablist">
-        {availableTabs.map(([id,label]) => (
-          <button key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>{label}{id === "evidence" && <span>{item.evidence.length}</span>}{id === "contacts" && item.contacts?.length ? <span>{item.contacts.length}</span> : null}</button>
-        ))}
-      </div>
+      <OpportunityTabs tabs={availableTabs} selected={tab} onSelect={setTab} lang={lang}
+        contacts={item.contacts?.length ?? 0} evidence={item.evidence.length}/>
 
-      {tab === "insight" && <div className="tab-content insight-view">
+      {tab === "insight" && <div {...tabPanel} className="tab-content insight-view">
         {canInternal && <div>
           <button className="secondary" disabled={analyzing} onClick={async () => {
             setAnalyzing(true);
@@ -498,7 +499,7 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
         </div>
       </div>}
 
-      {canInternal && tab === "score" && <div className="tab-content score-view">
+      {canInternal && tab === "score" && <div {...tabPanel} className="tab-content score-view">
         {item.opportunityAnalysis ? <>
           <div className="score-explainer"><ScoreRing value={item.score} size="large"/><div><h3>{tr(lang,"GPT 统一评分 · 项目范围与华为方案匹配度","Single GPT score · Project-to-Huawei solution fit")}</h3><p>{tr(lang,"列表、排序、评分环和本页统一采用已保存的 GPT fitScore。该分数衡量项目范围与华为方案的匹配程度，不代表中标概率或项目总金额。","Lists, sorting, score rings and this view all use the saved GPT fitScore. It measures project-scope fit with Huawei solutions, not win probability or total project value.")}</p></div></div>
           <div className="saved-analysis-subsection"><strong>{tr(lang,"统一评分依据","Authoritative score rationale")}</strong><p>{exportText(lang,displayedAnalysis!.scoreRationale)}</p></div>
@@ -508,7 +509,7 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
         </>}
       </div>}
 
-      {tab === "contacts" && <div className="tab-content contact-view">
+      {tab === "contacts" && <div {...tabPanel} className="tab-content contact-view">
         {item.contacts?.length ? <>
           <div className="contact-note"><strong>{tr(lang,"项目参与方","Project stakeholders")}</strong><span>{tr(lang,"优先展示 MEED 角色链，其次展示官方招投标/业主采购页面的机构级邮箱或电话；导入内部系统前仍建议人工核验。","MEED role-chain contacts are prioritized, followed by institution-level email or phone from official tender / owner procurement pages. Verify before internal import.")}</span></div>
           <div className="contact-list">{item.contacts.map((contact,index)=><article className="contact-card" key={`${contact.role}-${contact.company}-${index}`}>
@@ -523,7 +524,7 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
         </> : <div className="empty-contact"><strong>{tr(lang,"暂无已匹配联系人","No matched contacts yet")}</strong><span>{tr(lang,"可通过MEED角色表、官方招标公告、业主采购页或手工维护补齐。","Complete this through MEED roles, official tender notices, owner procurement pages or manual maintenance.")}</span></div>}
       </div>}
 
-      {tab === "evidence" && <div className="tab-content evidence-view">
+      {tab === "evidence" && <div {...tabPanel} className="tab-content evidence-view">
         {(() => {
           const sourceLink = getOpportunitySourceUrl(item);
           return <div className="source-card"><span className="source-logo">M+</span><div><strong>{item.source}</strong><small>{tr(lang,"最近校验","Last verified")}：{item.updated} · {sourceLink.direct ? tr(lang,"已匹配原始来源链接","Original source URL available") : tr(lang,"未保存直达链接，将按项目名称检索原始记录","No direct URL saved; search original records by project name")}</small></div><a className="source-open" href={sourceLink.url} target="_blank" rel="noopener noreferrer">{sourceLink.direct ? tr(lang,"查看原始记录","View source") : tr(lang,"搜索原始记录","Search source")} ↗</a></div>;
@@ -532,12 +533,12 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
         <div className="evidence-note">{tr(lang,"AI 只基于已保存证据生成判断。缺失字段会降低置信度，不会被自动补全。","AI conclusions use saved evidence only. Missing fields lower confidence and are never fabricated.")}</div>
       </div>}
 
-      {tab === "actions" && <div className="tab-content action-view">
+      {tab === "actions" && <div {...tabPanel} className="tab-content action-view">
         {item.actions.map((action, index) => <div className="action-item" key={action.horizon}><button aria-label={tr(lang,"标记完成","Mark done")}>{action.done ? "✓" : index + 1}</button><div><span>{localText(lang, action.horizon, "Timing to be confirmed")}</span><strong>{canInternal ? localText(lang, action.text, "Action to be verified") : tr(lang,"反馈客户入口、投标资格和资源投入","Confirm customer access, bid qualification and resource commitment")}</strong>{canInternal ? <small>{tr(lang,"建议 Owner：","Suggested owner: ")}{localText(lang, action.owner, "owner to be assigned")}</small> : <small>{tr(lang,"通过伙伴经理汇总反馈","Feedback through the Huawei partner manager")}</small>}</div></div>)}
         {canInternal ? <button className="add-action">＋ {tr(lang,"添加跟进动作","Add follow-up")}</button> : null}
       </div>}
 
-      {tab === "milestones" && <div className="tab-content intelligence-view">
+      {tab === "milestones" && <div {...tabPanel} className="tab-content intelligence-view">
         <div className="milestone-roadmap-head">
           <div><div className="section-label">{tr(lang,"项目关键节点路线图","Project milestone roadmap")}</div><p>{tr(lang,"按来源记录顺序梳理关键节点；仅在原文提供时显示日期，不推测缺失时间。","Milestones are arranged in source order. Dates appear only when present in the source; missing dates are not inferred.")}</p></div>
           <span className="roadmap-count">{parseMilestoneRoadmap(item.keyProjectMilestones || "", lang).length} {tr(lang,"个节点","steps")}</span>
@@ -555,13 +556,13 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
           ))}
         </div> : <div className="meed-intel-content missing">{tr(lang,"本次 MEED 导出尚未提供该字段。系统不会根据项目名称编造里程碑；可在后续采集包含此字段的授权记录后自动补充。","This MEED export did not provide this field. The system will not invent milestones from the project title; a later authorized export can populate it.")}</div>}
       </div>}
-      {tab === "updates" && <div className="tab-content intelligence-view">
+      {tab === "updates" && <div {...tabPanel} className="tab-content intelligence-view">
         <div className="section-label">{tr(lang,"新闻与进展更新","News and updates")} <span>{tr(lang,"MEED 来源字段","MEED source field")}</span></div>
         <div className={item.newsAndUpdates ? "meed-intel-content" : "meed-intel-content missing"}>
           {item.newsAndUpdates || tr(lang,"本次 MEED 导出尚未提供该字段。系统不会编造项目进展；可在后续采集包含此字段的授权记录后自动补充。","This MEED export did not provide this field. The system will not invent project updates; a later authorized export can populate it.")}
         </div>
       </div>}
-      {tab === "latest" && <div className="tab-content intelligence-view">
+      {tab === "latest" && <div {...tabPanel} className="tab-content intelligence-view">
         <div className="section-label">{tr(lang,"最新新闻","Latest news")} <span>{tr(lang,"MEED 来源字段","MEED source field")}</span></div>
         <div className={item.latestNews ? "meed-intel-content" : "meed-intel-content missing"}>
           {item.latestNews || tr(lang,"本次 MEED 导出尚未提供该字段。系统不会根据项目名称编造新闻；可在后续采集包含此字段的授权记录后自动补充。","This MEED export did not provide this field. The system will not invent news from the project title; a later authorized export can populate it.")}
