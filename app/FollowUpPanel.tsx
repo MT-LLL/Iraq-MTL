@@ -3,7 +3,15 @@
 import { useState } from "react";
 import type { Opportunity } from "./data";
 import type { LeadDistributionView } from "./actions";
-import { dueTime, funnel, overdue, type Channel, type FollowUp } from "./follow-up";
+import {
+  dueTime,
+  funnel,
+  overdue,
+  stageRows,
+  type DispatchStage,
+  type Channel,
+  type FollowUp,
+} from "./follow-up";
 
 type Lang = "zh" | "en";
 const labels = {
@@ -29,8 +37,8 @@ const groups = {
   expired: ["已过截止日", "Past deadline"],
   all: ["全部", "All"],
 };
-type Filter = keyof typeof groups;
-const match = (row: FollowUp, filter: Filter) =>
+type Filter = keyof typeof groups | DispatchStage;
+const match = (row: FollowUp, filter: keyof typeof groups) =>
   filter === "all" || (filter === "late" ? row.late.length > 0 : row[filter]);
 
 function Pager({
@@ -95,9 +103,19 @@ export function FollowUpPanel({
   };
   const pool = market ? rows.filter((r) => r.item.country === market) : rows;
   const subset = channel === "all" ? pool : pool.filter((r) => r.source === channel);
-  const visible = subset.filter((r) => match(r, filter));
+  const isStage = filter === "assigned" || filter === "confirmed";
+  const visible = isStage ? stageRows(subset, filter) : subset.filter((r) => match(r, filter));
+  function selectFilter(key: Filter) {
+    setFilter(key);
+    setOffset(0);
+  }
   const start = pageStart(offset, visible.length);
   const metrics = funnel(subset);
+  const stages = [
+    { key: "all", label: zh ? "跟踪中" : "Tracked", count: metrics.total },
+    { key: "assigned", label: zh ? "已分发" : "Dispatched", count: metrics.assigned },
+    { key: "confirmed", label: zh ? "已接收" : "Accepted", count: metrics.confirmed },
+  ] as const;
   const percent = (rate: number | null) => (rate === null ? "—" : rate + "%");
   return (
     <section id="follow-up" className="panel fu-panel">
@@ -112,7 +130,7 @@ export function FollowUpPanel({
           onChange={(e) => {
             setMarket(e.target.value);
             setOffset(0);
-            setChannel("all");
+            if (!isStage) setChannel("all");
           }}
         >
           <option value="">{zh ? "全部市场" : "All markets"}</option>
@@ -136,7 +154,7 @@ export function FollowUpPanel({
                 onClick={() => {
                   setChannel(key);
                   setOffset(0);
-                  setFilter("all");
+                  if (!isStage) setFilter("all");
                 }}
               >
                 <span>{key === "all" ? (zh ? "全部来源" : "All sources") : names[key]}</span>
@@ -158,82 +176,122 @@ export function FollowUpPanel({
         </aside>
         <div className="fu-work">
           <div className="fu-funnel">
-            {[
-              [zh ? "跟踪中" : "Tracked", metrics.total],
-              [zh ? "已分发" : "Dispatched", metrics.assigned],
-              [zh ? "已接收" : "Accepted", metrics.confirmed],
-              [zh ? "接收率" : "Acceptance", percent(metrics.rate)],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <small>{label}</small>
-                <strong>{value}</strong>
-              </div>
-            ))}
-          </div>
-          <div className="fu-tabs">
-            {(Object.keys(groups) as Filter[]).map((key) => (
+            {stages.map(({ key, label, count }) => (
               <button
+                type="button"
                 key={key}
                 aria-pressed={filter === key}
-                onClick={() => {
-                  setFilter(key);
-                  setOffset(0);
-                }}
+                aria-controls="follow-up-results"
+                onClick={() => selectFilter(key)}
               >
+                <small>
+                  {label} <span aria-hidden="true">↓</span>
+                </small>
+                <strong>{count}</strong>
+              </button>
+            ))}
+            <div>
+              <small>{zh ? "接收率" : "Acceptance"}</small>
+              <strong>{percent(metrics.rate)}</strong>
+            </div>
+          </div>
+          <div className="fu-tabs">
+            {(Object.keys(groups) as (keyof typeof groups)[]).map((key) => (
+              <button key={key} aria-pressed={filter === key} onClick={() => selectFilter(key)}>
                 {groups[key][zh ? 0 : 1]} <b>{subset.filter((r) => match(r, key)).length}</b>
               </button>
             ))}
           </div>
-          {visible.slice(start, start + 5).map((row) => {
-            const { item, action } = row;
-            const task =
-              row.pending[0] ?? row.current.find((t) => t.status === "confirmed") ?? row.current[0];
-            const next = () => {
-              if (action === "chase" || action === "pending") queue(item.id);
-              else if (action === "dispatch" || action === "reroute") dispatch(item);
-              else open(item);
-            };
-            return (
-              <article key={item.id}>
-                <div>
-                  <button className="fu-title" onClick={() => open(item)}>
-                    {zh ? item.title : item.titleEn}
-                  </button>
-                  <p>
-                    {[
-                      item.priority,
-                      names[row.source],
-                      row.days !== null ? item.deadline : null,
-                      task?.assigneeName,
-                      row.late.length
-                        ? zh
-                          ? row.late.length + " 项超时"
-                          : row.late.length + " overdue"
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                  {row.returned && (
+          <div id="follow-up-results">
+            {isStage && (
+              <div className="fu-summary" role="status">
+                <strong>
+                  {filter === "assigned"
+                    ? zh
+                      ? "已分发机会"
+                      : "Dispatched opportunities"
+                    : zh
+                      ? "已接收机会"
+                      : "Accepted opportunities"}{" "}
+                  · {visible.length}
+                </strong>
+                <button onClick={() => selectFilter("all")}>{zh ? "查看全部" : "Show all"}</button>
+              </div>
+            )}
+            {visible.slice(start, start + 5).map((row) => {
+              const { item, action } = row;
+              const accepted = row.current.filter((t) => t.status === "confirmed");
+              const task = row.pending[0] ?? accepted[0] ?? row.current[0];
+              const next = () => {
+                if (action === "chase" || action === "pending") queue(item.id);
+                else if (action === "dispatch" || action === "reroute") dispatch(item);
+                else open(item);
+              };
+              return (
+                <article key={item.id}>
+                  <div>
+                    <button className="fu-title" onClick={() => open(item)}>
+                      {zh ? item.title : item.titleEn}
+                    </button>
                     <p>
-                      {task?.responseNote}{" "}
-                      <button onClick={() => queue(item.id)}>{zh ? "查看退回记录" : "View returns"}</button>
+                      {[
+                        item.priority,
+                        names[row.source],
+                        row.days !== null ? item.deadline : null,
+                        isStage ? item.id : task?.assigneeName,
+                        row.late.length
+                          ? zh
+                            ? row.late.length + " 项超时"
+                            : row.late.length + " overdue"
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
-                  )}
-                  {!!row.pending.length && row.expired && (
-                    <button onClick={() => queue(item.id)}>{zh ? "查看待确认" : "View pending"}</button>
-                  )}
-                </div>
-                <button className="fu-next" onClick={next}>
-                  {actionLabel(lang, action)} ↗
-                </button>
-              </article>
-            );
-          })}
-          {!visible.length && (
-            <p role="status">{zh ? "当前筛选下没有机会。" : "No opportunities match these filters."}</p>
-          )}
-          <Pager total={visible.length} offset={start} move={setOffset} zh={zh} />
+                    {isStage && (
+                      <div className="fu-receipts">
+                        {accepted.length > 0 && (
+                          <span className="fu-received">
+                            {zh ? "已接收" : "Accepted"} · {accepted.map((t) => t.assigneeName).join(" / ")}
+                          </span>
+                        )}
+                        {row.pending.length > 0 && (
+                          <span>
+                            {zh ? "待确认" : "Pending"} · {row.pending.map((t) => t.assigneeName).join(" / ")}
+                          </span>
+                        )}
+                        {row.returned && (
+                          <span>
+                            {zh ? "已退回" : "Returned"} ·{" "}
+                            {row.current.map((t) => t.assigneeName).join(" / ")}
+                          </span>
+                        )}
+                        <button onClick={() => queue(item.id)}>
+                          {zh ? "分发记录" : "Dispatch history"} ↗
+                        </button>
+                      </div>
+                    )}
+                    {!isStage && row.returned && (
+                      <p>
+                        {task?.responseNote}{" "}
+                        <button onClick={() => queue(item.id)}>{zh ? "查看退回记录" : "View returns"}</button>
+                      </p>
+                    )}
+                    {!isStage && !!row.pending.length && row.expired && (
+                      <button onClick={() => queue(item.id)}>{zh ? "查看待确认" : "View pending"}</button>
+                    )}
+                  </div>
+                  <button className="fu-next" onClick={next}>
+                    {actionLabel(lang, action)} ↗
+                  </button>
+                </article>
+              );
+            })}
+            {!visible.length && (
+              <p role="status">{zh ? "当前筛选下没有机会。" : "No opportunities match these filters."}</p>
+            )}
+            <Pager total={visible.length} offset={start} move={setOffset} zh={zh} />
+          </div>
           <p>
             {zh
               ? "按巴格达日期计算，含今天和第 7 天。重点未分发指尚未过期且未分发的 P0 / P1。各类可重叠。"
@@ -304,7 +362,9 @@ function Task({
         <p>
           {task.assigneeName} · {task.assigneeRole} · {time(Date.parse(task.requestedAt))}
         </p>
-        {task.contact && <p>{[task.contact.company, task.contact.email, task.contact.phone].filter(Boolean).join(" · ")}</p>}
+        {task.contact && (
+          <p>{[task.contact.company, task.contact.email, task.contact.phone].filter(Boolean).join(" · ")}</p>
+        )}
         <p>{task.requestNote}</p>
         {task.responseNote && (
           <p>
@@ -379,7 +439,8 @@ function Task({
 }
 
 // The same industry slot can be assigned to different people across tasks.
-const recipientFilterKey = (task: LeadDistributionView) => JSON.stringify([task.assigneeId, task.assigneeName]);
+const recipientFilterKey = (task: LeadDistributionView) =>
+  JSON.stringify([task.assigneeId, task.assigneeName]);
 
 export function DispatchQueue({
   tasks,

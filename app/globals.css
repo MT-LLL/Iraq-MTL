@@ -955,8 +955,17 @@ body { font-size: 15px; line-height: 1.55; }
 .fu-layout aside small {margin:0;font-weight:400}
 .fu-layout aside i {grid-column:1/-1;background:#dce7e4;border-radius:4px;height:5px}
 .fu-layout aside i b {display:block;height:100%;border-radius:4px;background:#0f948b}
-.fu-funnel {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:12px 0;background:#103749;border-radius:10px}
-.fu-funnel div {padding:0 15px;border-left:1px solid #ffffff24}
+.fu-funnel {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0;background:#103749;border-radius:10px;overflow:hidden}
+.fu-funnel>div,.fu-funnel>button {padding:12px 15px;border:0;border-left:1px solid #ffffff24;border-radius:0;text-align:left}
+.fu-funnel>button:hover:not(:disabled),.fu-funnel>button[aria-pressed=true] {background:#195466;border-color:#ffffff24;box-shadow:inset 0 -3px 0 #77e1c2}
+.fu-funnel>button:focus-visible {outline:2px solid #77e1c2;outline-offset:-2px}
+.fu-funnel small span {color:#81e5c7;font-weight:bold;margin-left:3px}
+.fu-summary,.fu-receipts {display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.fu-summary {justify-content:space-between;margin:0 0 9px;color:#184557}
+.fu-receipts {font-size:12px;color:#536972}
+.fu-receipts .fu-received {color:#056d60;font-weight:600}
+.fu-receipts button,.fu-summary button {padding:3px 0;color:#056d60;border:none;font-weight:600}
+#opportunity-detail {scroll-margin-top:86px}
 .fu-funnel small {color:#c7dce2}
 .fu-funnel strong {display:block;font-size:23px;color:white;font-variant-numeric:tabular-nums}
 .fu-funnel div:last-child strong {color:#81e5c7}
@@ -979,7 +988,7 @@ body { font-size: 15px; line-height: 1.55; }
 }
 @media(max-width:630px){
   .fu-panel {padding:13px}
-  .fu-funnel {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 0}
+  .fu-funnel {grid-template-columns:repeat(2,minmax(0,1fr))}
   .fu-panel article,.fu-panel .fu-task {grid-template-columns:minmax(0,1fr);gap:5px;justify-items:start}
   .fu-task form {width:100%}
 }

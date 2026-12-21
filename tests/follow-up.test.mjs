@@ -192,3 +192,42 @@ test("weekly cohort is frozen at Baghdad week end, distinguishes prior returns a
       row.audience === "internal" ? expected : undefined,
     );
 });
+
+test("dispatch stage drill-down matches the counters across scopes and simultaneous decisions", (t) => {
+  const { followUpRows, funnel, stageRows } = fixture(t).load("./app/follow-up");
+  const rows = followUpRows(
+    ["MEED-A", "MEED-B", "TG-C", "IQGOV-D", "manual"].map((id) => item(id)),
+    [
+      task(["MEED-A", "MEED-B", "missing"], "confirmed", "a", 48),
+      task(["MEED-B"], "returned", "a", 4),
+      task(["MEED-A", "MEED-A", "TG-C"], "pending", "b", 5),
+      task(["IQGOV-D"], "confirmed", "d", 28),
+      task(["IQGOV-D"], "confirmed", "e", 26),
+    ],
+    now,
+  );
+  for (const scope of [
+    rows,
+    rows.filter((r) => r.source === "meed"),
+    rows.filter((r) => r.source === "telegram"),
+    [],
+  ]) {
+    const totals = funnel(scope);
+    assert.equal(stageRows(scope, "all").length, totals.total);
+    assert.equal(stageRows(scope, "assigned").length, totals.assigned);
+    assert.equal(stageRows(scope, "confirmed").length, totals.confirmed);
+  }
+  assert.deepEqual(
+    stageRows(rows, "assigned")
+      .map((r) => r.item.id)
+      .sort(),
+    ["IQGOV-D", "MEED-A", "MEED-B", "TG-C"],
+  );
+  assert.deepEqual(
+    stageRows(rows, "confirmed")
+      .map((r) => r.item.id)
+      .sort(),
+    ["IQGOV-D", "MEED-A"],
+  );
+  assert.equal(stageRows(rows, "confirmed").find((r) => r.item.id === "MEED-A").pending.length, 1);
+});

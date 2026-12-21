@@ -116,9 +116,15 @@ export function followUpRows(items: Opportunity[], tasks: LeadDistributionView[]
 
 export type FollowUp = ReturnType<typeof followUpRows>[number];
 
+export type DispatchStage = "all" | "assigned" | "confirmed";
+
+export function stageRows(rows: FollowUp[], stage: DispatchStage) {
+  return stage === "all" ? rows : rows.filter((row) => row[stage]);
+}
+
 export function funnel(rows: FollowUp[]) {
-  const assigned = rows.filter((r) => r.assigned).length;
-  const confirmed = rows.filter((r) => r.confirmed).length;
+  const assigned = stageRows(rows, "assigned").length;
+  const confirmed = stageRows(rows, "confirmed").length;
   return {
     total: rows.length,
     high: rows.filter((r) => r.high).length,
