@@ -1786,6 +1786,7 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
   const rankedActiveOpportunities = useMemo(() => [...activeOpportunities].sort((a, b) => b.score - a.score || priorityRank[a.priority] - priorityRank[b.priority]), [activeOpportunities]);
   const [lang, setLang] = useState<Lang>('zh');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [view, setView] = useState<View>(initialProfile?.identityType === "partner" ? "radar" : "command");
   useEffect(() => {
     if (scrollTarget.current) {
@@ -2066,7 +2067,8 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
     ? new Intl.DateTimeFormat(lang === "zh" ? "zh-CN" : "en-GB", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Baghdad" }).format(new Date(latestRefreshAt))
     : tr(lang, "暂无记录", "No record");
 
-  return <PartnerDirectoryContext.Provider value={directory}><div className="app-shell">
+  const sidebarLabel = sidebarCollapsed ? tr(lang,"展开侧栏","Show sidebar") : tr(lang,"收起侧栏","Hide sidebar");
+  return <PartnerDirectoryContext.Provider value={directory}><div className="app-shell" data-sidebar-collapsed={sidebarCollapsed}>
     {menuOpen && <button className="menu-scrim" aria-label={tr(lang, "关闭菜单", "Close menu")} onClick={() => setMenuOpen(false)} />}
     <aside className="sidebar" id="navigation" data-open={menuOpen} onKeyDown={event => {
       if (event.key === "Escape") setMenuOpen(false);
@@ -2082,7 +2084,17 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
     </aside>
     <main className="main-area">
       <div className="platform-contacts-line"><span><b>平台管理：</b>李辉 00621351</span><i aria-hidden="true">·</i><span><b>伙伴跟踪：</b>沈祺欣 00617973</span></div>
-      <header className="topbar"><button className="mobile-menu" aria-label={tr(lang,"导航菜单","Navigation menu")} aria-controls="navigation" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}>☰</button><div className="breadcrumb"><span>{tr(lang,"Levant 区域","Levant Region")}</span><b>/</b><strong>{lang==='zh'?navItems.find(n=>n.id===view)?.zh:navItems.find(n=>n.id===view)?.en}</strong></div><div className="opportunity-refresh-date" title={tr(lang,"最近一次成功的 MEED 机会点同步日期","Date of the latest successful MEED opportunity sync")}><span className="refresh-date-dot" aria-hidden="true"/><span>{tr(lang,"最新机会点更新","Latest opportunity refresh")}</span><strong>{opportunityRefreshDate}</strong></div><div className="top-actions"><div className="global-search"><span>⌕</span><input aria-label={tr(lang,"全局搜索","Global search")} placeholder={tr(lang,"搜索项目、客户或伙伴","Search projects, customers or partners")} value={search} onChange={e=>setSearch(e.target.value)}/><kbd>⌘ K</kbd></div><ReadingToggle lang={lang}/><button className="notification">◦<i></i></button><button className="language" aria-label={tr(lang,"切换为英文","Switch to Chinese")} onClick={()=>setLang(lang==='zh'?'en':'zh')}>{lang==='zh'?'中 / EN':'EN / 中'}</button></div></header>
+      <header className="topbar">
+        <button type="button" className="sidebar-toggle" aria-controls="navigation" aria-expanded={!sidebarCollapsed}
+          aria-label={sidebarLabel} title={sidebarLabel} onClick={() => setSidebarCollapsed(value => !value)}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="2.5" y="3.5" width="19" height="17" rx="3" />
+            <path d="M9 4v16" />
+            <path d={sidebarCollapsed ? "m14 9 3 3-3 3" : "m17 9-3 3 3 3"} />
+          </svg>
+        </button>
+        <button className="mobile-menu" aria-label={tr(lang,"导航菜单","Navigation menu")} aria-controls="navigation" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}>☰</button><div className="breadcrumb"><span>{tr(lang,"Levant 区域","Levant Region")}</span><b>/</b><strong>{lang==='zh'?navItems.find(n=>n.id===view)?.zh:navItems.find(n=>n.id===view)?.en}</strong></div><div className="opportunity-refresh-date" title={tr(lang,"最近一次成功的 MEED 机会点同步日期","Date of the latest successful MEED opportunity sync")}><span className="refresh-date-dot" aria-hidden="true"/><span>{tr(lang,"最新机会点更新","Latest opportunity refresh")}</span><strong>{opportunityRefreshDate}</strong></div><div className="top-actions"><div className="global-search"><span>⌕</span><input aria-label={tr(lang,"全局搜索","Global search")} placeholder={tr(lang,"搜索项目、客户或伙伴","Search projects, customers or partners")} value={search} onChange={e=>setSearch(e.target.value)}/><kbd>⌘ K</kbd></div><ReadingToggle lang={lang}/><button className="notification">◦<i></i></button><button className="language" aria-label={tr(lang,"切换为英文","Switch to Chinese")} onClick={()=>setLang(lang==='zh'?'en':'zh')}>{lang==='zh'?'中 / EN':'EN / 中'}</button></div></header>
       <div className="content">
         {missingSections.length > 0 && <div role="alert" className="delivery-notice pending">
           <span>{tr(lang,"部分数据未能加载，相关统计可能不完整。","Some data could not load. Totals may be incomplete.")}

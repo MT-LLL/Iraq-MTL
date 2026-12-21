@@ -39,7 +39,7 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
   const factsVsInference = localized?.factsVsInference || analysis?.factsVsInference || "";
   const textStyle = { lineHeight: 1.75, color: "#405b62", fontSize: "1rem", whiteSpace: "pre-wrap" as const };
   return <main style={{ minHeight: "100vh", background: "linear-gradient(135deg,#f3f8f7,#edf4f5 48%,#f8faf9)", padding: "32px 18px", color: "#15313a" }}>
-    <div style={{ maxWidth: "74rem", margin: "0 auto", overflowWrap: "anywhere" }}>
+    <div style={{ maxWidth: "96rem", margin: "0 auto", overflowWrap: "anywhere" }}>
       <div style={{ textAlign: "right", marginBottom: 12 }}><ReadingToggle lang={lang} /></div>
       <header style={{ position: "relative", overflow: "hidden", borderRadius: 22, padding: "34px 38px", marginBottom: 20, color: "#fff", background: "linear-gradient(125deg,#102f3a,#075f64 58%,#0c8b83)", boxShadow: "0 18px 50px rgba(15,70,75,.22)" }}>
         <div style={{ position: "absolute", right: -80, top: -110, width: 330, height: 330, borderRadius: "50%", border: "1px solid rgba(255,255,255,.14)" }} />
