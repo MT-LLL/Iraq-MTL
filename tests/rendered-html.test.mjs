@@ -766,3 +766,18 @@ test("maps MEED role contacts into details and response exports", async () => {
   assert.match(styles, /\.contact-card/);
   assert.match(styles, /\.contact-status-badge/);
 });
+
+test("dashboard and partner portal share scalable text with a 13px minimum at browser defaults", async () => {
+  const [styles, dashboard, portal, detail] = await Promise.all([
+    read("../app/globals.css"), read("../app/OpsConsole.tsx"), read("../app/PartnerPortal.tsx"),
+    read("../app/opportunity-detail/page.tsx"),
+  ]);
+  for (const page of [dashboard, portal, detail]) {
+    assert.match(page, /<ReadingToggle\b/);
+    assert.doesNotMatch(page, /fontSize:\s*["']?(?:[1-9]|1[0-2])(?:px)?\b(?!\.)/);
+  }
+  for (const [, value, unit] of styles.matchAll(/(?:font-size|--text-(?:caption|label|copy)):\s*([\d.]+)(px|rem)/g)) {
+    const px = Number(value) * (unit === "rem" ? 16 : 1);
+    assert.ok(px >= 13, `Text size ${value}${unit} is too small`);
+  }
+});
