@@ -1,3 +1,4 @@
+import { parseEmailRecipients } from "./email-recipients";
 import { partnerMessage } from "./partner-message";
 import { env } from "cloudflare:workers";
 import { partnerDirectory, type Opportunity } from "./data";
@@ -72,12 +73,10 @@ function splitRecipients(value: string): string[] {
 }
 
 function emailRecipients(value: string): string[] {
-  const recipients = splitRecipients(value);
-  if (!recipients.length || recipients.some(item => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item) || item.toLowerCase().endsWith(".example"))) {
-    throw new NotificationError("INVALID_EMAIL_RECIPIENT", "One or more email recipients are invalid.");
-  }
-  if (recipients.length > 20) throw new NotificationError("TOO_MANY_RECIPIENTS", "A push can contain at most 20 recipients.");
-  return recipients;
+  const { addresses, error } = parseEmailRecipients(value);
+  if (error) throw new NotificationError(error, error === "TOO_MANY_RECIPIENTS"
+    ? "A push can contain at most 20 recipients." : "One or more email recipients are invalid.");
+  return addresses;
 }
 
 function encodeMimeHeader(value: string): string {
@@ -108,7 +107,7 @@ function smsRecipients(value: string): string[] {
 }
 
 export function checkedRecipients(channel: Channel, value: string) {
-  if (channel === "email") return [...new Set(emailRecipients(value).map(address => address.toLowerCase()))];
+  if (channel === "email") return emailRecipients(value);
   if (channel === "sms") return [...new Set(smsRecipients(value))];
   throw new Error("INVALID_CHANNEL");
 }

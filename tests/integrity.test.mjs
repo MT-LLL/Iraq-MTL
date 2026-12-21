@@ -131,7 +131,7 @@ test("unapproved, unlicensed, archived and missing selections fail as a whole be
   for (const id of ["pending", "local", "archived", "missing"]) {
     await assert.rejects(actions.recordPush({ ...push, opportunityIds: ["visible", id] }), /NOT_SHAREABLE/);
   }
-  await assert.rejects(actions.recordPush({ ...push, partners: [] }), /PARTNER_REQUIRED/);
+  await assert.rejects(actions.recordPush({ ...push, partners: [{id: "unknown"}] }), /PARTNER_REQUIRED/);
   await assert.rejects(actions.recordPush({ ...push, audience: "unknown" }), /INVALID_REPORT_EDITION/);
   assert.equal(mail.length, 0);
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM push_jobs").get().n, 0);

@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 
-test("multi-partner push renders partner-manager matches and channel recipients", async () => {
+test("quick push accepts an empty email field and keeps directory shortcuts separate", async () => {
   const [consoleSource, dataSource, styles] = await Promise.all([
     read("../app/OpsConsole.tsx"),
     read("../app/data.ts"),
@@ -15,8 +15,11 @@ test("multi-partner push renders partner-manager matches and channel recipients"
 
   assert.match(consoleSource, /selectedPartnerIds/);
   assert.match(consoleSource, /partnerDirectory\.map/);
-  assert.match(consoleSource, /对应华为伙伴经理/);
-  assert.match(consoleSource, /manager-row/);
+  const dialog = consoleSource.split("function ShareModal(")[1].split("\nfunction ")[0];
+  assert.doesNotMatch(dialog, /partnerDirectory|selectedPartnerIds|partner-picker|manager-row/);
+  assert.match(dialog, /partnerRecipient, setPartnerRecipient\] = useState\(""\)/);
+  assert.match(dialog, /external \? "email" : internalChannel/);
+  assert.match(dialog, /PartnerSharing/);
   assert.match(consoleSource, /recipientsFor/);
   assert.match(consoleSource, /setPartnerRecipient\(event\.target\.value\)/);
   assert.doesNotMatch(consoleSource, /textarea value=\{recipient\} readOnly/);
@@ -25,7 +28,7 @@ test("multi-partner push renders partner-manager matches and channel recipients"
   assert.doesNotMatch(dataSource, /managerEmail: "[^"]+@/);
   assert.match(consoleSource, /PartnerDirectoryContext/);
   assert.match(styles, /\.partner-picker/);
-  assert.match(styles, /\.manager-match/);
+  assert.match(styles, /\.partner-review/);
 });
 
 test("command dashboard keeps solution fit and live feed language-isolated", async () => {

@@ -817,6 +817,8 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     "lead.confirmed": { text: "确认接收线索", tone: "green" },
     "lead.returned": { text: "退回线索并填写原因", tone: "coral" },
     "lead.distributed": { text: "发起机会协同分发", tone: "violet" },
+    "opportunity.partner.authorize": { text: "核准机会伙伴外发", tone: "green" },
+    "opportunity.partner.revoke": { text: "撤销机会伙伴外发", tone: "coral" },
     "push.sent": { text: "完成伙伴推送", tone: "cyan" },
     "push.failed": { text: "伙伴推送失败，需检查", tone: "coral" },
     "registration.submitted": { text: "提交了账号申请", tone: "violet" },
@@ -907,6 +909,55 @@ export async function respondLeadDistribution(input: { id: string; decision: "co
     new Map(titles.map(item => [item.id, item.titleEn || item.title])), profile.id) };
 }
 
+// Confirm an existing right to publish the partner brief. This never sends a message.
+export async function reviewPartnerSharing(input: {
+  opportunityId: string;
+  version: number;
+  decision: "authorize" | "revoke";
+  confirmed: boolean;
+  evidence?: string;
+}) {
+  const { profile, db } = await currentIdentity();
+  if (!profile || profile.status !== "approved" || profile.identityType !== "huawei_admin") throw new Error("FORBIDDEN");
+  const { opportunityId: id, version, decision } = input;
+  const approve = decision === "authorize";
+  const evidence = typeof input.evidence === "string" ? input.evidence.trim() : "";
+  if ((!approve && decision !== "revoke") || input.confirmed !== true ||
+      (approve && (!evidence || evidence.length > 500))) throw new Error("INVALID_PARTNER_REVIEW");
+  const [row] = await db.select().from(storedOpportunities).where(eq(storedOpportunities.id, id)).limit(1);
+  if (!row || row.updatedAt.getTime() !== version || toClientOpportunity(row).partnerShareable === approve)
+    return { ok: false as const, error: "conflict" as const };
+
+  const eventId = crypto.randomUUID();
+  const now = Math.max(Date.now(), version + 1);
+  const metadata = JSON.stringify({ evidence: approve ? evidence : "", previousLicense: row.sourceLicense,
+    previousReview: row.reviewStatus, previousVersion: version });
+  // A concurrent import, archive or review must not transfer approval to an unseen revision.
+  // Revoking restores the original terms from the last approval, without publishing them.
+  const [, result] = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata,created_at)
+      SELECT ?, ?, ?, 'opportunity', o.id, ?, ? FROM opportunities o
+      LEFT JOIN opportunity_tracking t ON t.opportunity_id=o.id
+      WHERE o.id=? AND o.updated_at=? AND o.review_status=? AND o.source_license IS ?
+        AND (t.status IS NULL OR t.status='tracked')`)
+      .bind(eventId, profile.id, "opportunity.partner." + decision, metadata, now,
+        id, version, row.reviewStatus, row.sourceLicense),
+    env.DB.prepare(`UPDATE opportunities SET review_status=?, updated_at=?, source_license=CASE
+        WHEN source_license='public' THEN 'public'
+        WHEN ?=1 THEN 'partner-approved'
+        ELSE (SELECT json_extract(metadata,'$.previousLicense') FROM audit_logs
+          WHERE entity_type='opportunity' AND entity_id=? AND action='opportunity.partner.authorize'
+          ORDER BY created_at DESC LIMIT 1) END
+      WHERE id=(SELECT entity_id FROM audit_logs WHERE id=?)`)
+      .bind(approve ? "verified" : "pending", now, Number(approve), id, eventId),
+  ]);
+  if (!result.meta.changes) return { ok: false as const, error: "conflict" as const };
+  const [updated] = await db.select().from(storedOpportunities).where(eq(storedOpportunities.id, id)).limit(1);
+  if (!updated || updated.updatedAt.getTime() !== now) return { ok: false as const, error: "conflict" as const };
+  const { partnerShareable, partnerReview, risk, updated: date } = toClientOpportunity(updated);
+  return { ok: true as const, patch: { partnerShareable, partnerReview, risk, updated: date } };
+}
+
 export async function recordPush(input: {
   audience: "internal" | "partner";
   channel: "email" | "sms";
@@ -920,10 +971,11 @@ export async function recordPush(input: {
   checkEdition(input.audience, input.lang ?? "zh");
   const external = input.audience === "partner";
   const requestedPartnerIds = new Set(input.partners?.map(partner => partner.id) ?? []);
-  const directory = external ? await internalPartnerDirectory(db) : [];
+  const directory = external && requestedPartnerIds.size ? await internalPartnerDirectory(db) : [];
   const partners = directory.filter(partner => requestedPartnerIds.has(partner.id))
     .map(({ id, name, manager, managerEmail }) => ({ id, name, manager, managerEmail }));
-  if (external && (!partners.length || partners.length !== requestedPartnerIds.size)) throw new Error("PARTNER_REQUIRED");
+  // Direct email needs no directory entry. Never accept an unknown ID or trust client-supplied manager data.
+  if (external && (partners.length !== requestedPartnerIds.size || (input.channel === "sms" && !partners.length))) throw new Error("PARTNER_REQUIRED");
   if (!input.recipient.trim()) throw new Error("RECIPIENT_REQUIRED");
   const recipients = checkedRecipients(input.channel, input.recipient);
   const { items: catalog } = await activeCatalog(db);

@@ -36,10 +36,13 @@ export function toClientOpportunity(
     milestones: row.keyProjectMilestones,
     ...(aiSolutions !== undefined ? { aiSolutions } : {}),
   });
+  const verified = row.reviewStatus === "verified";
+  const licensed = row.sourceLicense === "partner-approved" || row.sourceLicense === "public";
   return {
     id: row.id,
     addedOn: baghdadDate(row.createdAt.getTime()),
-    partnerShareable: isApprovedForPartners(row),
+    partnerShareable: verified && licensed,
+    partnerReview: { verified, licensed, version: row.updatedAt.getTime(), sourceTerms: row.sourceLicense ?? "" },
     title: row.title,
     titleEn: row.titleEn || row.title,
     country: row.country as Country,
@@ -123,12 +126,6 @@ function toClientContact(row: typeof opportunityContacts.$inferSelect): Opportun
     companyPhone: row.companyPhone || undefined,
     source: row.source,
   };
-}
-
-function isApprovedForPartners(row: StoredOpportunity) {
-  return (
-    row.reviewStatus === "verified" && (row.sourceLicense === "partner-approved" || row.sourceLicense === "public")
-  );
 }
 
 export async function allAvailableOpportunities(db: Database, rows?: StoredOpportunity[]): Promise<Opportunity[]> {

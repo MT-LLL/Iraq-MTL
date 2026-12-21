@@ -305,6 +305,7 @@ export type Opportunity = {
   titleEn: string;
   country: Country;
   partnerShareable?: boolean;
+  partnerReview?: { verified: boolean; licensed: boolean; version: number; sourceTerms: string };
   city: string;
   industry: string;
   stage: string;
