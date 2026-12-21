@@ -1,6 +1,7 @@
 import { opportunities as storedOpportunities, opportunityTracking, opportunityContacts } from "../db/schema";
 import type { getDb } from "../db";
 import type { Country, Opportunity, OpportunityContact, SavedOpportunityAnalysis } from "./data";
+import { baghdadDate } from "./radar-date";
 import { daysToBid } from "./follow-up";
 import { scoreOpportunity } from "./opportunity-scoring";
 
@@ -37,6 +38,7 @@ export function toClientOpportunity(
   });
   return {
     id: row.id,
+    addedOn: baghdadDate(row.createdAt.getTime()),
     partnerShareable: isApprovedForPartners(row),
     title: row.title,
     titleEn: row.titleEn || row.title,
@@ -149,9 +151,9 @@ export async function allAvailableOpportunities(db: Database, rows?: StoredOppor
 export async function activeCatalog(db: Database) {
   const [rows, tracking] = await Promise.all([
     db.select().from(storedOpportunities),
-    db.select().from(opportunityTracking),
+    db.select({ opportunityId: opportunityTracking.opportunityId, status: opportunityTracking.status }).from(opportunityTracking),
   ]);
-  const archived = new Set(tracking.filter((row) => row.status === "archived").map((row) => row.opportunityId));
+  const archived = new Set(tracking.filter((row) => row.status !== "tracked").map((row) => row.opportunityId));
   const active = rows.filter((row) => !archived.has(row.id));
   const items = await allAvailableOpportunities(db, active);
   return { items, created: new Map(active.map((row) => [row.id, row.createdAt.getTime()])) };

@@ -300,6 +300,7 @@ export type SavedOpportunityAnalysis = {
 
 export type Opportunity = {
   id: string;
+  addedOn?: string;
   title: string;
   titleEn: string;
   country: Country;

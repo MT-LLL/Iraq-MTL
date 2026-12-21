@@ -1158,3 +1158,96 @@ body { font-size: 1rem; line-height: 1.55; }
   .weekly-report-controls label > div { flex-wrap: wrap; }
   .partner-contact-card { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Opportunity radar: local calendar filters and internal ePlus records. */
+html:lang(en) .radar-list-panel :is(.opportunity-row, .list-labels) { --data-columns: 7.5rem 6rem 3.75rem; }
+html:lang(en) .radar-list-panel .list-labels { letter-spacing: normal; }
+.radar-dates, .radar-date-inputs, .radar-date-inputs label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.radar-dates {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: var(--text-label);
+}
+.radar-dates strong { margin-right: 10px; }
+.radar-dates small { display: block; color: var(--muted); font-weight: 400; }
+.radar-dates button, .radar-date-inputs input, .eplus-action {
+  background: white;
+  border: 1px solid #cededc;
+  color: #204553;
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  min-height: 35px;
+}
+.radar-dates button:hover, .eplus-action:hover { border-color: #14817a; }
+.radar-dates button[aria-pressed=true], .filter-bar .eplus-filter[aria-pressed=true] {
+  background: #12645f;
+  border-color: #12645f;
+  color: white;
+}
+.radar-date-inputs { flex-basis: 100%; padding-top: 4px; gap: 12px; }
+.radar-date-inputs label, .radar-date-inputs input { min-width: 0; max-width: 100%; }
+.op-main time, .archive-record time { font-size: var(--text-caption); color: var(--muted); }
+.op-main .added-today { color: #076a5c; font-weight: 750; }
+.eplus-badge, .filter-bar .eplus-filter, .radar-row-tools .eplus-action {
+  color: #344d86;
+  background: #eef3fc;
+  border-color: #cddcf5;
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+.eplus-badge { width: fit-content; padding: 3px 8px; border-radius: 6px; max-width: 100%; overflow-wrap: anywhere; }
+.radar-row-tools { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: grid; gap: 6px; }
+.radar-row-tools button { width: 6.75rem; min-height: 34px; padding: 4px; position: static; transform: none; }
+.radar-row-tools .quick-push { font-size: var(--text-caption); gap: 3px; }
+.radar-row-tools .eplus-action:hover { border-color: #7897d0; }
+.detail-footer, .detail-actions { flex-wrap: wrap; gap: 8px; }
+.detail-actions button.secondary, .detail-actions .primary { height: auto; min-height: 39px; padding-block: 6px; }
+@container (max-width: 45rem) {
+  .opportunity-row-wrap { border-bottom: 1px solid var(--line); }
+  .opportunity-row { border-bottom: none; padding-right: 12px; }
+  .radar-row-tools { position: static; transform: none; display: flex; justify-content: flex-end; flex-wrap: wrap; padding: 0 12px 10px; }
+  .radar-row-tools button { width: auto; padding-inline: 10px; }
+  .op-select { top: 30px; }
+}
+dialog.eplus-dialog {
+  position: fixed;
+  margin: auto;
+  width: min(38rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  border: 0;
+  color: var(--ink);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.eplus-dialog::backdrop { background: rgb(8 32 45 / 54%); }
+.eplus-dialog .modal-head h2 { font-size: 1.25rem; margin: 4px 0 0; }
+.eplus-project { display: grid; background: #eaf6f4; border-radius: 9px; padding: 12px; }
+.eplus-project small, .eplus-dialog p { color: var(--muted); font-size: var(--text-label); }
+.eplus-dialog p { margin-block: 12px; }
+.eplus-dialog fieldset { margin: 0; padding: 0; min-width: 0; border: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.eplus-dialog label { display: grid; gap: 5px; font-size: var(--text-copy); font-weight: 650; }
+.eplus-dialog label:last-child { grid-column: 1/-1; }
+.eplus-dialog input, .eplus-dialog textarea {
+  min-width: 0; width: 100%; padding: 9px 10px; border: 1px solid #b9cece;
+  background: white; color: var(--ink); font: inherit; font-size: 1rem; font-weight: 400; border-radius: 8px;
+}
+.eplus-dialog [aria-invalid=true] { border-color: #b64231; }
+.eplus-dialog [role=alert], .radar-date-inputs [role=alert] { color: #a52b1a; }
+.eplus-dialog .modal-actions { flex-wrap: wrap; }
+.eplus-dialog .modal-actions .primary { background: #12645f!important; height: auto; min-height: 40px; }
+@media (max-width: 620px) {
+  .eplus-dialog fieldset { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  dialog.eplus-dialog { padding: 16px; }
+  .radar-dates { padding: 10px; gap: 6px; }
+  .radar-dates strong { flex-basis: 100%; }
+  .radar-dates small { display: inline; margin-left: 8px; }
+}

@@ -35,14 +35,16 @@ function setup(t, name) {
 
 for (const name of Object.keys(sources)) {
   test(name + " returns the original receipt for retries and rejects run ID conflicts", async (t) => {
-    const { send, count } = setup(t, name);
+    const { send, count, sql } = setup(t, name);
     const [a, b] = await Promise.all([send(), send()]);
     const result = await a.json();
     assert.equal(result.inserted, 1);
     assert.deepEqual(await b.json(), result);
     assert.equal((await send({ records: [] })).status, 409);
     for (const table of ["opportunities", "source_scan_runs", "audit_logs"]) assert.equal(count(table), 1);
+    sql.exec("UPDATE opportunities SET created_at=1234567890000");
     assert.equal((await send({ runId: "next" })).status, 200);
+    assert.equal(sql.prepare("SELECT created_at FROM opportunities").get().created_at, 1234567890000);
     assert.equal(count(name === "meed" ? "opportunity_contacts" : "evidence"), 1);
   });
   test(name + " rolls back every write if the final audit fails, then allows retry", async (t) => {

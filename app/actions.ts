@@ -1,6 +1,7 @@
 "use server";
 
 import { buildReport, checkEdition, ranked, reportData, weeklyReportOpportunityView, type Edition, type Language, type WeeklyReportSnapshot } from "./reports";
+import { validateEPlus, type EPlusRecord } from "./eplus";
 import { directoryContact, dispatchContacts, type DispatchContact } from "./dispatch-contact";
 import { internalDispatchDirectory } from "./dispatch-directory";
 import { readSla } from "./follow-up";
@@ -390,8 +391,9 @@ export async function saveOpportunityView(input: { name: string; filters: Record
 
 export type OpportunityTrackingView = {
   opportunityId: string;
-  status: "tracked" | "archived";
+  status: "tracked" | "archived" | "eplus";
   reason: string;
+  eplus?: EPlusRecord;
   updatedBy: string;
   updatedAt: string;
 };
@@ -400,7 +402,52 @@ export async function getOpportunityTracking(): Promise<OpportunityTrackingView[
   const { profile, db } = await currentIdentity();
   if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) return [];
   const rows = await db.select().from(opportunityTracking);
-  return rows.map(row => ({ opportunityId: row.opportunityId, status: row.status === "archived" ? "archived" : "tracked", reason: row.reason, updatedBy: row.updatedBy, updatedAt: row.updatedAt.toISOString() }));
+  return rows.map(row => {
+    const common = { opportunityId: row.opportunityId, updatedBy: row.updatedBy, updatedAt: row.updatedAt.toISOString() };
+    if (row.status === "eplus") {
+      // Only ePlus rows use a structured payload in the existing tracking reason column.
+      const payload = parseJson<{ v?: number; record?: unknown } | null>(row.reason, null);
+      const parsed = validateEPlus(payload?.v === 1 ? payload.record : null);
+      return { ...common, status: "eplus", reason: "", eplus: "value" in parsed ? parsed.value : undefined };
+    }
+    return { ...common, status: row.status === "archived" ? "archived" : "tracked", reason: row.reason };
+  });
+}
+
+export async function saveEPlusConversion(input: { opportunityId: string; record: EPlusRecord; expectedUpdatedAt?: string }) {
+  const { profile } = await currentIdentity();
+  if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) throw new Error("FORBIDDEN");
+  const parsed = validateEPlus(input?.record);
+  if ("error" in parsed) return { ok: false as const, error: parsed.error };
+  const id = typeof input.opportunityId === "string" ? input.opportunityId.trim() : "";
+  const editing = input.expectedUpdatedAt !== undefined;
+  const version = editing ? Date.parse(input.expectedUpdatedAt ?? "") : 0;
+  if (!id || !Number.isFinite(version) || version > Date.now()) return { ok: false as const, error: "conflict" as const };
+  const now = Math.max(Date.now(), version + 1);
+  const actor = profile.name || profile.email || profile.id;
+  const eventId = crypto.randomUUID();
+
+  // Authorize the transition against the live row, then write only if this batch
+  // created the matching event. The audit trail never receives contact details.
+  const [, result] = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata,created_at)
+      SELECT ?, ?, ?, 'opportunity', o.id, '{}', ?
+      FROM opportunities o LEFT JOIN opportunity_tracking t ON t.opportunity_id=o.id
+      WHERE o.id=? AND ((?=0 AND (t.status IS NULL OR t.status='tracked'))
+        OR (?=1 AND t.status='eplus' AND t.updated_at=?))`)
+      .bind(eventId, profile.id, editing ? "opportunity.eplus.updated" : "opportunity.eplus.converted",
+        now, id, Number(editing), Number(editing), version),
+    env.DB.prepare(`INSERT INTO opportunity_tracking(opportunity_id,status,reason,updated_by,updated_at)
+      SELECT entity_id, 'eplus', ?, ?, created_at FROM audit_logs WHERE id=?
+      ON CONFLICT(opportunity_id) DO UPDATE SET status=excluded.status, reason=excluded.reason,
+        updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
+      .bind(JSON.stringify({ v: 1, record: parsed.value }), actor, eventId),
+  ]);
+  if (!result.meta.changes) return { ok: false as const, error: "conflict" as const };
+  const row: OpportunityTrackingView = {
+    opportunityId: id, status: "eplus", reason: "", eplus: parsed.value, updatedBy: actor, updatedAt: new Date(now).toISOString(),
+  };
+  return { ok: true as const, row };
 }
 
 /** Automatically archive opportunities whose explicit key milestone date has passed. */
@@ -418,11 +465,13 @@ export async function autoArchiveExpiredOpportunities() {
     const match = /^\d{4}-\d{2}-\d{2}$/.test(item.deadline) ? item.deadline : "";
     if (!match || match >= today) continue;
     const existing = trackingById.get(item.id);
-    if (existing?.status === "archived") continue;
+    if (existing && existing.status !== "tracked") continue;
     const reason = `系统自动归档：关键节点截止日期 ${match} 已过期（检查日期：${today}）。如确认项目仍有效，请恢复跟踪并核实最新节点。`;
     const values = { opportunityId: item.id, status: "archived" as const, reason, updatedBy: "system:auto-expired-milestone", updatedAt: now };
-    if (existing) await db.update(opportunityTracking).set(values).where(eq(opportunityTracking.opportunityId, item.id));
-    else await db.insert(opportunityTracking).values(values);
+    const saved = await db.insert(opportunityTracking).values(values).onConflictDoUpdate({
+      target: opportunityTracking.opportunityId, set: values, setWhere: eq(opportunityTracking.status, "tracked"),
+    }).run();
+    if (!saved.meta.changes) continue;
     await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: profile.id, action: "opportunity.tracking.auto_archived_expired_milestone", entityType: "opportunity", entityId: item.id, metadata: JSON.stringify({ title: item.title, deadline: match, reason, previousStatus: existing?.status ?? "tracked" }), createdAt: now });
     archived++;
   }
@@ -432,6 +481,7 @@ export async function autoArchiveExpiredOpportunities() {
 export async function setOpportunityTracking(input: { opportunityIds: string[]; status: "tracked" | "archived"; reason?: string }) {
   const { profile, db } = await currentIdentity();
   if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) throw new Error("FORBIDDEN");
+  if (input.status !== "tracked" && input.status !== "archived") throw new Error("INVALID_TRACKING_STATUS");
   const opportunityIds = [...new Set(input.opportunityIds.map(id => id.trim()).filter(Boolean))].slice(0, 100);
   if (!opportunityIds.length) throw new Error("NO_OPPORTUNITIES");
   const reason = (input.reason ?? "").trim().slice(0, 1000);
@@ -439,15 +489,19 @@ export async function setOpportunityTracking(input: { opportunityIds: string[]; 
   const now = new Date();
   const all = await allAvailableOpportunities(db);
   const titleById = new Map(all.map(item => [item.id, item.title]));
+  const changedIds: string[] = [];
   for (const opportunityId of opportunityIds) {
     if (!titleById.has(opportunityId)) continue;
     const existing = await db.select().from(opportunityTracking).where(eq(opportunityTracking.opportunityId, opportunityId)).limit(1);
     const values = { opportunityId, status: input.status, reason: input.status === "archived" ? reason : "", updatedBy: profile.name || profile.email || profile.id, updatedAt: now };
-    if (existing[0]) await db.update(opportunityTracking).set(values).where(eq(opportunityTracking.opportunityId, opportunityId));
-    else await db.insert(opportunityTracking).values(values);
+    const saved = await db.insert(opportunityTracking).values(values).onConflictDoUpdate({
+      target: opportunityTracking.opportunityId, set: values, setWhere: sql`${opportunityTracking.status} <> 'eplus'`,
+    }).run();
+    if (!saved.meta.changes) continue;
+    changedIds.push(opportunityId);
     await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: profile.id, action: input.status === "archived" ? "opportunity.tracking.archived" : "opportunity.tracking.restored", entityType: "opportunity", entityId: opportunityId, metadata: JSON.stringify({ title: titleById.get(opportunityId), reason: input.status === "archived" ? reason : "", previousStatus: existing[0]?.status ?? "tracked", status: input.status }), createdAt: now });
   }
-  return { ok: true as const, status: input.status, opportunityIds };
+  return { ok: true as const, status: input.status, opportunityIds: changedIds };
 }
 
 
@@ -755,6 +809,8 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     .limit(8);
   const labels: Record<string, { text: string; tone: CollaborationActivityView["tone"] }> = {
     "opportunity.manual_created": { text: "新增了机会记录", tone: "green" },
+    "opportunity.eplus.converted": { text: "将线索转为 ePlus 机会点", tone: "green" },
+    "opportunity.eplus.updated": { text: "更新了 ePlus 归档信息", tone: "cyan" },
     "opportunity.tracking.archived": { text: "将机会移入暂不跟踪", tone: "coral" },
     "opportunity.tracking.restored": { text: "恢复机会跟踪", tone: "green" },
     "opportunity.tracking.auto_archived_expired_milestone": { text: "系统按过期节点归档机会", tone: "coral" },
