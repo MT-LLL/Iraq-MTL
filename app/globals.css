@@ -174,9 +174,22 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .partner-review button:disabled { opacity: .55; cursor: not-allowed; }
 .review-items:has(article + article) { max-height: 46vh; overflow-y: auto; margin-top: 8px; }
 .review-items article + article { border-top: 1px solid #eeddbf; margin-top: 8px; padding-top: 8px; }
-.review-form { margin-top: 10px; padding: 10px; background: #fff; color: var(--ink); border-radius: 8px; }
-.review-form input { min-width: 0; }
-.review-form .checkline input { flex: none; width: 17px; height: 17px; }
+.review-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  background: #fff;
+  color: var(--ink);
+  border-radius: 8px;
+}
+.review-form p { margin: 0; }
+.review-form label { display: flex; flex-direction: column; gap: 6px; }
+.review-form input:not([type=checkbox]) { width: 100%; min-width: 0; }
+.review-form .checkline { flex-direction: row; align-items: flex-start; color: var(--ink); line-height: 1.5; }
+.review-form .checkline input { flex: none; width: 17px; height: 17px; margin-top: 2px; accent-color: #095960; }
+.review-form button { min-height: 42px; }
 .review-form [role=alert] { color: #a22121; }
 .review-form button:not(:disabled) { background: #095960; color: white; }
 .review-form button:hover:not(:disabled) { background: #07494e; }
