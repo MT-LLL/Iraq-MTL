@@ -1,0 +1,119 @@
+name: Initialize V2 industry directory
+# One reviewed payload only. Never put the roster or decryption key in Git,
+# dispatch inputs, logs or artifacts. The sender uses the receiving run's
+# ephemeral certificate to seal the exact locally validated file with OpenSSL.
+on:
+  workflow_dispatch:
+    inputs:
+      recipient:
+        description: "Receiving run ID and attempt, separated by a dash. Leave empty to start a receiver."
+        type: string
+      envelope:
+        description: "Base64 of encrypted CMS only. Leave empty to start a receiver."
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  deliver:
+    if: github.ref == 'refs/heads/main' && inputs.recipient != '' && inputs.envelope != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Accept only an encrypted envelope
+        env:
+          DESTINATION: ${{ inputs.recipient }}
+          ENVELOPE: ${{ inputs.envelope }}
+        run: |
+          set -euo pipefail
+          [[ "$DESTINATION" =~ ^[0-9]+-[0-9]+$ ]]
+          printf %s "$ENVELOPE" | base64 -d > directory.cms
+          openssl cms -cmsout -inform DER -in directory.cms -noout
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-${{ inputs.recipient }}
+          path: directory.cms
+          retention-days: 1
+
+  initialize:
+    if: github.ref == 'refs/heads/main' && inputs.recipient == '' && inputs.envelope == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Create a certificate only for this run
+        run: |
+          umask 077
+          openssl req -x509 -newkey rsa:3072 -noenc -days 1 -subj /CN=MTL-directory-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT} \
+            -keyout "$RUNNER_TEMP/recipient.key" -out recipient.crt 2>/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-certificate-${{ github.run_attempt }}
+          path: recipient.crt
+          retention-days: 1
+      - name: Receive the envelope from the same revision of this workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name="sealed-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          for i in {1..55}; do
+            artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" \
+              --jq '.artifacts[] | select(.workflow_run.head_branch == "main") | [.id,.workflow_run.id] | @tsv' | head -1)
+            if [[ -n "$artifact" ]]; then
+              read -r id run <<< "$artifact"
+              source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.path,.event] | join(" ")')
+              [[ "$source" == "$GITHUB_SHA .github/workflows/seed-industry-directory.yml workflow_dispatch" ]]
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > envelope.zip
+              unzip -p envelope.zip directory.cms > directory.cms
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - name: Verify approved file, insert if absent and compare D1 readback
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from "node:child_process";
+          import { createHash } from "node:crypto";
+          import { unlinkSync } from "node:fs";
+          const env = process.env;
+          const key = env.RUNNER_TEMP + "/recipient.key";
+          const check = ok => { if (!ok) throw new Error("Verification failed"); };
+          try {
+            const file = execFileSync("openssl", ["cms","-decrypt","-binary","-inform","DER","-inkey",key,"-in","directory.cms"], {stdio:"pipe",maxBuffer:8192});
+            unlinkSync(key);
+            // Pin the exact approved bytes including a private 32-byte random prefix.
+            check(createHash("sha256").update(file).digest("hex") === "2f8fb660fe80e167cc3ed00825866717aff4002b2d47abca70b19d8e934fb7ee");
+            const content = file.subarray(32).toString("utf8");
+            const records = JSON.parse(content);
+            const links = records.flatMap(r => Object.values(r.industries).flat());
+            check(records.length === 3 && links.length === 10 && new Set(links).size === 7);
+            const db = "8def12cd-f8fd-4578-9e88-5e5e80c92a0c";
+            async function query(sql, params = []) {
+              const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${db}/query`, {
+                method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
+                headers: { Authorization: "Bearer " + env.CLOUDFLARE_API_TOKEN, "Content-Type": "application/json" },
+                body: JSON.stringify({ sql, params }),
+              });
+              check(res.ok);
+              const body = await res.json();
+              check(body.success && body.result.length === 1 && body.result[0].success);
+              return body.result[0];
+            }
+            const insert = await query("INSERT INTO internal_resources(name,content) VALUES('industry-partners',?) ON CONFLICT(name) DO NOTHING", [content]);
+            const readback = await query("SELECT content FROM internal_resources WHERE name='industry-partners'");
+            check(readback.results.length === 1 && readback.results[0].content === content);
+            console.log(`D1 verified exact directory. Inserted ${insert.meta.changes} row(s). 3 owners, 7 partners, 10 assignments.`);
+          } catch {
+            console.error("Directory not verified. No existing entry was replaced. Private output suppressed.");
+            process.exitCode = 1;
+          }
+          NODE
+      - name: Discard ephemeral key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/recipient.key"
