@@ -63,11 +63,14 @@ export function recipientFilterKey(task: LeadDistributionView) {
   return ownerLabel(task).toLowerCase();
 }
 
+// Historical test assignments stay in the audit trail, outside the person picker.
+const sampleAssignees = new Set(["lina haddad", "chen wei", "yousef nasser"]);
+
 export function recipientOptions(tasks: LeadDistributionView[]) {
   const options = new Map<string, string>();
   for (const task of tasks) {
     const key = recipientFilterKey(task);
-    if (key && !options.has(key)) options.set(key, ownerLabel(task));
+    if (key && !sampleAssignees.has(key) && !options.has(key)) options.set(key, ownerLabel(task));
   }
   return options;
 }

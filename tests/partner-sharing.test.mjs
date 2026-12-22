@@ -35,7 +35,6 @@ test("review is admin only, requires permission evidence, is audited and reversi
   add("one", "pending", terms, 123);
   const original = await actions.getInternalOpportunityDetail("one");
   assert.deepEqual(original.partnerReview, { verified: false, licensed: false, sourceTerms: terms, version: 123 });
-  await assert.rejects(actions.recordPush(direct), /NOT_SHAREABLE/);
   for (const [identity, status] of [["huawei_cn", "approved"], ["partner", "approved"], ["huawei_admin", "pending"]]) {
     sql.prepare("UPDATE users SET identity_type=?, status=?").run(identity, status);
     await assert.rejects(actions.reviewPartnerSharing(approval), /FORBIDDEN/);
@@ -66,8 +65,8 @@ test("review is admin only, requires permission evidence, is audited and reversi
   assert.equal(revoked.patch.partnerShareable, false);
   assert.equal(revoked.patch.partnerReview.sourceTerms, terms);
   await assert.rejects(actions.getPartnerPushConfirmation(access), /NOT_SHAREABLE/);
-  await assert.rejects(actions.recordPush(direct), /NOT_SHAREABLE/);
-  assert.equal(mail.length, 1);
+  assert.equal((await actions.recordPush(direct)).ok, true);
+  assert.equal(mail.length, 2);
   sql.exec("UPDATE users SET identity_type='partner'");
   assert.deepEqual(await actions.getPartnerShareableOpportunities(), []);
 });
@@ -87,4 +86,55 @@ test("archived, converted, stale or missing opportunities cannot be authorized, 
   const result = await actions.reviewPartnerSharing(approval);
   assert.equal(result.patch.partnerReview.sourceTerms, "public");
   assert.equal(result.patch.partnerShareable, true);
+});
+
+test("direct delivery is bilingual, shares only selected active projects, and supports feedback without portal publication", async t => {
+  const { actions, add, sql, mail } = fixture(t);
+  add("one", "pending", terms);
+  add("two", "pending", "Official Iraqi government website; public notice link");
+  add("three");
+  sql.prepare("UPDATE opportunities SET summary=? WHERE id='two'").run(
+    "Iraq government notice lead: Power | Scope: Solar <upgrade> | Contact email: bids@demo.invalid | Contact phone: +964 12345678 | Detail page fetch: success");
+  sql.exec(`INSERT INTO opportunity_contacts(id,opportunity_id,source,name,email,updated_at) VALUES
+    ('1','one','Internal CRM','Secret person','private@demo.invalid',1),
+    ('2','two','Public tender','Pat Buyer','pat@demo.invalid',1),
+    ('3','three','Public tender','Other Buyer','other@demo.invalid',1)`);
+  const { push } = await actions.recordPush({ ...direct, opportunityIds: ["one","two"] });
+  assert.equal(mail.length, 1);
+  const message = mail[0];
+  for (const body of [message.text, message.html]) {
+    assert.ok(body.includes("Dear Partner,") && body.indexOf("Dear Partner,") < body.indexOf("亲爱的伙伴，您好！"));
+    assert.match(body, /within one week/);
+    assert.match(body, /一周内/);
+    assert.match(body, /bids@demo.invalid/);
+    assert.match(body, /Pat Buyer/);
+    assert.match(body, /pat@demo.invalid/);
+    assert.match(body, /\+964 12345678/);
+    assert.doesNotMatch(body, /Secret person|private@|other@|PRIVATE-|Detail page fetch|招标官方网站/);
+    assert.match(body, /lang=en/);
+    assert.match(body, /lang=zh/);
+  }
+  assert.match(message.html, /Solar &lt;upgrade&gt;/);
+  assert.doesNotMatch(message.html, /<upgrade>/);
+  assert.match(message.text, /Solar <upgrade>/);
+  const link = new URL(push.confirmationUrl);
+  assert.equal(link.searchParams.get("lang"), "en");
+  const access = { id: push.id, token: link.searchParams.get("token") };
+  const receipt = await actions.getPartnerPushConfirmation({ ...access, lang:"zh" });
+  assert.equal(receipt.lang,"zh");
+  assert.match(JSON.stringify(receipt.opportunities), /Pat Buyer/);
+  assert.equal(receipt.opportunities.length, 2);
+  assert.equal(Date.parse(receipt.slaDueAt) - Date.parse(receipt.createdAt), 7*86400000);
+  await actions.acknowledgePartnerPush({ ...access, note: "Ready" });
+  assert.equal((await actions.getPartnerPushConfirmation(access)).acknowledgementStatus, "confirmed");
+  const { push: second } = await actions.recordPush({ ...direct, opportunityIds:["two"], lang:"zh" });
+  assert.ok(mail[1].text.startsWith("亲爱的伙伴"));
+  assert.match(mail[1].text,/招标官方网站/);
+  assert.match(mail[1].text,/Dear Partner/);
+  assert.match(second.confirmationUrl,/lang=zh/);
+  sql.exec("UPDATE users SET identity_type='partner'");
+  assert.deepEqual((await actions.getPartnerShareableOpportunities()).map(x=>x.id), ["three"]);
+  await assert.rejects(actions.recordPush(direct),/FORBIDDEN/);
+  sql.exec("INSERT INTO opportunity_tracking(opportunity_id,status,updated_by,updated_at) VALUES('one','archived','u',1)");
+  await assert.rejects(actions.getPartnerPushConfirmation(access), /NOT_SHAREABLE/);
 });

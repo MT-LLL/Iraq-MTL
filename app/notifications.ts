@@ -309,7 +309,7 @@ export async function deliverWeeklyReportEmail(input: {
 export async function deliverNotification(input: { channel: Channel; recipient: string; opportunities: Opportunity[]; audience: Audience; actorName: string; lang?: Lang; context?: PushDeliveryContext }): Promise<DeliveryResult> {
   if (!input.opportunities.length) throw new NotificationError("OPPORTUNITY_REQUIRED", "No valid opportunities were selected.");
   if (input.audience === "partner" && checkedRecipients(input.channel, input.recipient).length !== 1) throw new Error("SEPARATE_PARTNER_DELIVERIES_REQUIRED");
-  const lang = input.lang ?? "zh";
+  const lang = input.lang ?? "en";
   // GPT analysis is produced in ChatGPT and persisted to D1; email delivery never calls a model API.
   const content = buildContent(input.opportunities, input.audience, input.actorName, lang, input.context);
   return input.channel === "email" ? sendEmail(input.recipient, content, input.audience) : sendSms(input.recipient, content);

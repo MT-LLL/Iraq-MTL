@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { opportunities as storedOpportunities, opportunityTracking, opportunityContacts } from "../db/schema";
 import type { getDb } from "../db";
 import type { Country, Opportunity, OpportunityContact, SavedOpportunityAnalysis } from "./data";
@@ -132,7 +133,10 @@ export async function allAvailableOpportunities(db: Database, rows?: StoredOppor
   const stored = rows ?? (await db.select().from(storedOpportunities));
   if (!stored.length) return [];
   const contacts = new Map<string, OpportunityContact[]>();
-  for (const row of await db.select().from(opportunityContacts)) {
+  const query = db.select().from(opportunityContacts);
+  const scoped = rows ? query.where(sql`${opportunityContacts.opportunityId} IN
+    (SELECT value FROM json_each(${JSON.stringify(rows.map(item => item.id))}))`) : query;
+  for (const row of await scoped) {
     const list = contacts.get(row.opportunityId) ?? [];
     list.push(toClientContact(row));
     contacts.set(row.opportunityId, list);
@@ -157,7 +161,7 @@ export async function activeCatalog(db: Database) {
 }
 
 export function partnerSelection(items: Opportunity[], ids: string[]) {
-  const byId = new Map(items.filter((item) => item.partnerShareable).map((item) => [item.id, item]));
+  const byId = new Map(items.map((item) => [item.id, item]));
   if (!ids.length || ids.some((id) => !byId.has(id))) throw new Error("PARTNER_OPPORTUNITY_NOT_SHAREABLE");
   return [...new Set(ids)].map((id) => byId.get(id)!);
 }

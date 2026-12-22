@@ -119,7 +119,7 @@ test("four cron editions equal manual reports and retries are idempotent, with B
   await assert.rejects(actions.getWeeklyReportSnapshot("2026-02-30", weekEnd, "internal"), /INVALID_PERIOD/);
 });
 
-test("unapproved, unlicensed, archived and missing selections fail as a whole before delivery", async (t) => {
+test("archived, converted and missing selections fail as a whole before delivery", async (t) => {
   const { sql, actions, add, mail } = fixture(t);
   add("visible");
   add("pending", "pending");
@@ -128,7 +128,9 @@ test("unapproved, unlicensed, archived and missing selections fail as a whole be
   sql.exec(
     "INSERT INTO opportunity_tracking(opportunity_id,status,updated_by,updated_at) VALUES('archived','archived','u',1)",
   );
-  for (const id of ["pending", "local", "archived", "missing"]) {
+  add("converted");
+  sql.exec("INSERT INTO opportunity_tracking(opportunity_id,status,updated_by,updated_at) VALUES('converted','eplus','u',1)");
+  for (const id of ["converted", "archived", "missing"]) {
     await assert.rejects(actions.recordPush({ ...push, opportunityIds: ["visible", id] }), /NOT_SHAREABLE/);
   }
   await assert.rejects(actions.recordPush({ ...push, partners: [{id: "unknown"}] }), /PARTNER_REQUIRED/);

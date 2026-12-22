@@ -19,7 +19,11 @@ test("quick push accepts an empty email field and keeps directory shortcuts sepa
   assert.doesNotMatch(dialog, /partnerDirectory|selectedPartnerIds|partner-picker|manager-row/);
   assert.match(dialog, /partnerRecipient, setPartnerRecipient\] = useState\(""\)/);
   assert.match(dialog, /external \? "email" : internalChannel/);
-  assert.match(dialog, /PartnerSharing/);
+  assert.doesNotMatch(dialog, /PartnerSharing|partnerShareable|sharingStatus/);
+  assert.match(dialog, /LanguageSwitch/);
+  assert.doesNotMatch(consoleSource, /className="(dispatch|eplus)-filter"/);
+  assert.match(consoleSource, /option value="dispatched"/);
+  assert.match(consoleSource, /option value="eplus"/);
   assert.match(consoleSource, /recipientsFor/);
   assert.match(consoleSource, /setPartnerRecipient\(event\.target\.value\)/);
   assert.doesNotMatch(consoleSource, /textarea value=\{recipient\} readOnly/);
@@ -28,7 +32,7 @@ test("quick push accepts an empty email field and keeps directory shortcuts sepa
   assert.doesNotMatch(dataSource, /managerEmail: "[^"]+@/);
   assert.match(consoleSource, /PartnerDirectoryContext/);
   assert.match(styles, /\.partner-picker/);
-  assert.match(styles, /\.partner-review/);
+  assert.match(styles, /\.language-choice/);
 });
 
 test("command dashboard keeps solution fit and live feed language-isolated", async () => {
@@ -161,11 +165,11 @@ test("supports audited email delivery without a separate navigation tab", async 
   assert.match(consoleSource, /localText\(lang, action\.owner, "owner to be assigned"\)/);
   assert.match(consoleSource, /selectAllOpportunities/);
   assert.match(consoleSource, /rankedItems\.map/);
-  assert.match(consoleSource, /recordPush\(\{ audience, channel: "email", recipient, opportunityIds: items\.map\(item => item\.id\), partners, lang \}\)/);
+  assert.match(consoleSource, /recordPush\(\{ audience, channel: "email", recipient, opportunityIds: items\.map\(item => item\.id\), partners, lang: language \}\)/);
   assert.match(consoleSource, /onSend=\{sendEmailPackage\}/);
   assert.match(actions, /recordPush/);
   assert.match(actions, /lang\?: "zh" \| "en"/);
-  assert.match(actions, /lang: input\.lang \?\? "zh"/);
+  assert.match(actions, /language = input\.lang \?\? "en"/);
   assert.match(notifications, /api\.resend\.com\/emails/);
   assert.match(notifications, /GMAIL_REFRESH_TOKEN/);
   assert.match(notifications, /base64UrlEncode/);
@@ -175,8 +179,8 @@ test("supports audited email delivery without a separate navigation tab", async 
   assert.match(notifications, /buildInternalContent/);
   assert.match(notifications, /SEPARATE_PARTNER_DELIVERIES_REQUIRED/);
   assert.doesNotMatch(notifications, /buildAiEnhancements|buildDeepSeekEnhancements|buildZhipuEnhancements/);
-  assert.match(partnerMessage, /partnerBrief/);
-  assert.match(partnerMessage, /Review and acknowledge/);
+  assert.match(partnerMessage, /partnerDeliveryBrief/);
+  assert.match(partnerMessage, /Review projects and share feedback/);
   assert.match(consoleSource, /preview-brief-card/);
   assert.match(consoleSource, /关联华为产品 \/ 方案/);
   assert.match(notifications, /buildOpportunityBrief/);
@@ -203,7 +207,7 @@ test("supports audited email delivery without a separate navigation tab", async 
   assert.doesNotMatch(partnerAckPage, /params\.confirmed|params\.confirm|params\.note/);
   assert.match(partnerAckPage, /const alreadyConfirmed = data\.acknowledgementStatus === "confirmed"/);
   assert.match(partnerAckPage, /name="lang" value=\{lang\}/);
-  assert.match(partnerAckPage, /const requestedLang: Lang = single\(params\.lang\) === "en" \? "en" : "zh"/);
+  assert.match(partnerAckPage, /const requestedLang: Lang = single\(params\.lang\) === "zh" \? "zh" : "en"/);
   assert.doesNotMatch(partnerAckPage, /线索链接无效或已过期 \/ Invalid or expired lead link/);
   assert.match(partnerAckPage, /ack-success-banner/);
   assert.match(partnerAckPage, /伙伴协同已完成/);
@@ -308,7 +312,7 @@ test("registration gate supports admin approval and partner-restricted lead view
   assert.match(consoleSource, /isPartnerUser \? navItems\.filter\(item=>item\.id === "radar"\)/);
   assert.match(consoleSource, /Partner restricted view/);
   assert.match(consoleSource, /internal scores, win assessment, competitive strategy, owner, golden seed and other partner information are not shown/i);
-  assert.match(consoleSource, /partnerSafeOpportunityInsight/);
+  assert.match(consoleSource, /partnerDeliveryBrief/);
   assert.match(consoleSource, /canInternal \? <ScoreRing/);
   assert.match(styles, /\.partner-safe-badge/);
   assert.match(styles, /\.partner-access-notice/);

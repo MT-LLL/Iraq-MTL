@@ -267,6 +267,9 @@ test("assignee filter groups names across industry slots without combining task 
     { assigneeId: "edu", assigneeName: "  Li   Hui " },
     { assigneeId: "elec", assigneeName: "ＬＩ　ＨＵＩ" },
     { assigneeId: "edu", assigneeName: "Zhang" },
+    { assigneeId: "a", assigneeName: " lina  Haddad " },
+    { assigneeId: "b", assigneeName: "CHEN WEI" },
+    { assigneeId: "c", assigneeName: "Yousef Nasser" },
     { assigneeId: "edu", assigneeName: "li hui" },
   ];
   const options = recipientOptions(tasks);
