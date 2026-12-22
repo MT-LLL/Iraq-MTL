@@ -9,7 +9,7 @@ import { withoutMeedLinks } from "./publication";
 import { renderReport } from "./report-render";
 import { internalPartnerDirectory } from "./internal-resources";
 import { receiptOrigin } from "./receipt-url";
-import { readLockLedger, writePartnerLock, type LockQuery, type LockEdit } from "./partner-locks";
+import { readPartnerProgress, readLockLedger, writePartnerLock, type LockQuery, type LockEdit } from "./partner-locks";
 import { readPartnerReceipts, type ReceiptQuery } from "./partner-receipts";
 import { partnerBrief, partnerDeliveryBrief, partnerSafeOpportunities } from "./partner-brief";
 export type { WeeklyReportSnapshot } from "./reports";
@@ -1075,6 +1075,28 @@ async function requireInternalUser() {
   if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_"))
     throw new Error("FORBIDDEN");
   return profile;
+}
+
+export async function getOverviewActivity(through: string) {
+  await requireInternalUser();
+  const end = Date.parse(through + "T00:00:00+03:00") + 86400000;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(through) || !Number.isFinite(end)) throw new Error("INVALID_DATE");
+  // Count transitions, never later edits to an ePlus record. Read only the
+  // selected week and no contact data or free-text audit metadata.
+  const events = env.DB.prepare(`SELECT DISTINCT entity_id opportunityId,
+      date(created_at/1000,'unixepoch','+3 hours') day,
+      CASE WHEN action='opportunity.eplus.converted' THEN 'eplus' ELSE 'archived' END kind
+    FROM audit_logs WHERE entity_type='opportunity' AND created_at>=? AND created_at<?
+      AND action IN ('opportunity.eplus.converted','opportunity.tracking.archived',
+        'opportunity.tracking.auto_archived_expired_milestone')
+      AND coalesce(json_extract(CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END,
+        '$.previousStatus'),'tracked')<>'archived'`)
+    .bind(end - 7 * 86400000, end).all<{ opportunityId: string; day: string; kind: "eplus" | "archived" }>();
+  const [activity, partners] = await Promise.allSettled([events, readPartnerProgress(env.DB)]);
+  return {
+    events: activity.status === "fulfilled" ? activity.value.results : null,
+    partners: partners.status === "fulfilled" ? partners.value : null,
+  };
 }
 
 export async function getPartnerLocks(input: LockQuery) {

@@ -1,4 +1,4 @@
-import { receiptQuery } from "./partner-receipts";
+import { receiptQuery, type ReceiptFilter } from "./partner-receipts";
 
 const lockFilters = ["all", "candidate", "active", "review", "expired", "closed"] as const;
 type LockFilter = typeof lockFilters[number];
@@ -44,6 +44,32 @@ const ledger = receiptQuery() + `, confirmed AS (
   JOIN opportunities o ON o.id=coalesce(c.opportunityId,l.opportunity_id)
   LEFT JOIN users u ON u.id=l.huawei_owner_id
 )`;
+
+export type PartnerProgress = Pick<LockRow, "opportunityId" | "recipient" | "confirmedAt" | "feedback" | "workPackage"> & {
+  lockState: LockRow["state"] | null;
+  delivery: Exclude<ReceiptFilter, "all"> | null;
+  sentAt: number | null;
+};
+
+// Reuse the ledger's last confirmed reply and lock rules. A resend has its
+// own delivery state and must not erase the previous reply or duplicate a pair.
+export async function readPartnerProgress(db: D1Database) {
+  const now = Date.now();
+  const rows = await db.prepare(ledger + `, deliveries AS (
+    SELECT p.value opportunityId, lower(trim(r.recipient)) recipient, r.created_at sentAt, r.state delivery,
+      row_number() OVER (PARTITION BY p.value,lower(trim(r.recipient))
+        ORDER BY r.created_at DESC,r.id DESC) rank
+    FROM receipts r JOIN json_each(r.ids) p JOIN opportunities o ON o.id=p.value
+    WHERE trim(r.recipient)<>''
+  )
+  SELECT coalesce(d.opportunityId,l.opportunityId) opportunityId, coalesce(d.recipient,l.recipient) recipient,
+    d.delivery,d.sentAt,l.confirmedAt,coalesce(l.feedback,'') feedback,
+    coalesce(l.workPackage,'') workPackage,l.state lockState
+  FROM (SELECT * FROM deliveries WHERE rank=1) d
+  FULL OUTER JOIN ledger l ON l.opportunityId=d.opportunityId AND lower(trim(l.recipient))=d.recipient
+  ORDER BY sentAt DESC, recipient`).bind(now, now - reviewPeriod).all<PartnerProgress>();
+  return rows.results;
+}
 
 export async function readLockLedger(db: D1Database, input: LockQuery): Promise<LockPage> {
   if (!lockFilters.includes(input.status) || !Number.isSafeInteger(input.page) || input.page < 1)

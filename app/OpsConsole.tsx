@@ -21,9 +21,10 @@ import { ReadingToggle } from "./ReadingToggle";
 import { LogoutButton } from "./LogoutButton";
 import { FIXED_RESPONSE_TACTIC_CODE, MAX_RESPONSE_TEMPLATE_ROWS, createResponseTemplateXlsxFiles, ResponseTemplateError, defaultResponseTemplateContext, inferPreferredProducts, inferTemplateIndustry, responseTemplateColumns, responseTemplateDropdowns, validateResponseTemplateRows, type ResponseTemplateContext } from "./response-import-template";
 import { localText, opportunityBrief as pushOpportunityBrief } from "./localization";
-import { FollowUpPanel, DispatchQueue, actionLabel, useFollowUpFilters, type Respond } from "./FollowUpPanel";
+import { FollowUpPanel, DispatchQueue, useFollowUpFilters, type Respond } from "./FollowUpPanel";
 import { contactError, directoryContact, type DispatchContact } from "./dispatch-contact";
 import { dispatchedOpportunityIds, followUpRows } from "./follow-up";
+import { Overview } from "./Overview";
 import { WeeklyReportView } from "./WeeklyReportView";
 
 const PartnerDirectoryContext = createContext(demoDirectory);
@@ -122,25 +123,6 @@ function exportText(lang: Lang, value: string) {
     text = text.replace(pattern, replacement);
   });
   return text.replace(/；/g, "; ").replace(/：/g, ": ").replace(/，/g, ", ").replace(/。/g, ". ");
-}
-
-function opportunityInsight(item: Opportunity, lang: Lang) {
-  // Keep the homepage spotlight scannable; the full source description remains available in the detail view.
-  if (lang === "zh") {
-    const source = String(item.summary || "").replace(/\\s+/g, " ").trim();
-    if (!source) return `当前处于${item.stage}阶段，建议优先核实业主、预算和ICT工作范围。`;
-    const sentences = source.split(/(?<=[。！？.!?])\\s*/).filter(Boolean);
-    let concise = "";
-    for (const sentence of sentences) {
-      if ((concise + sentence).length > 112) break;
-      concise += sentence;
-      if (concise.length >= 65) break;
-    }
-    if (!concise) concise = source.slice(0, 108) + (source.length > 108 ? "…" : "");
-    return concise + (source.length > concise.length && !concise.endsWith("…") ? "…" : "");
-  }
-  const concise = `${item.titleEn} is a ${localTerm(lang, item.country)} ${localTerm(lang, item.industry)} opportunity at ${exportText(lang, item.stage)} stage. Validate the owner, budget and ICT work packages before engagement.`;
-  return concise.length > 250 ? concise.slice(0, 247) + "…" : concise;
 }
 
 type MilestoneStep = { title: string; detail: string; date?: string };
@@ -601,16 +583,8 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
   );
 }
 
-function CommandView({ lang, controls, openFollowUp, tasks, now, dispatch, queue, items, openOpportunity, quickPush, openCountry, collaborationActivity, showReceipts }: { showReceipts: () => void; controls: ReturnType<typeof useFollowUpFilters>; openFollowUp: (item: Opportunity) => void; tasks: LeadDistributionView[] | null; now: number; dispatch: (item: Opportunity)=>void; queue:(id:string)=>void; lang: Lang; items: Opportunity[]; openOpportunity: (item: Opportunity) => void; quickPush: (item: Opportunity) => void; openCountry: (country: Country) => void; collaborationActivity: CollaborationActivityView[] }) {
+function CommandView({ lang, controls, openFollowUp, tasks, now, dispatch, queue, items, openOpportunity, openCountry, collaborationActivity, showReceipts }: { showReceipts: () => void; controls: ReturnType<typeof useFollowUpFilters>; openFollowUp: (item: Opportunity) => void; tasks: LeadDistributionView[] | null; now: number; dispatch: (item: Opportunity)=>void; queue:(id:string)=>void; lang: Lang; items: Opportunity[]; openOpportunity: (item: Opportunity) => void; openCountry: (country: Country) => void; collaborationActivity: CollaborationActivityView[] }) {
   const followUp = useMemo(() => tasks && followUpRows(items, tasks, now), [items, tasks, now]);
-  const focusRow = followUp?.find(row => row.attention && !row.expired) ?? followUp?.find(row => !row.expired) ?? followUp?.[0];
-  const focus = focusRow?.item ?? items[0];
-  if (!focus) {
-    return <section className="panel dispatch-empty-state" role="status">
-      <h2>{tr(lang, "真实机会库暂无已入库记录", "No persisted opportunities yet")}</h2>
-      <p>{tr(lang, "为避免演示样例被误认为真实商机，经营总览和机会雷达现在只统计已保存到数据库的机会记录。请从“机会雷达”手工录入，或通过“数据与导入”导入经过核验的数据。", "To prevent demo samples from being mistaken for real deals, the command center and radar now use only opportunities persisted in the database. Add a record from Opportunity Radar or import verified data from Data & Imports.")}</p>
-    </section>;
-  }
   const countryCounts = { 伊拉克: items.filter(item=>item.country==='伊拉克').length, 约旦: items.filter(item=>item.country==='约旦').length, 黎巴嫩: items.filter(item=>item.country==='黎巴嫩').length };
   const maxCountryCount = Math.max(...Object.values(countryCounts),1);
   const sectorDefinitions = [
@@ -624,28 +598,10 @@ function CommandView({ lang, controls, openFollowUp, tasks, now, dispatch, queue
     const matched = items.filter(row.matches);
     return { ...row, count: matched.length, heat: matched.length ? Math.round(matched.reduce((sum, item) => sum + item.score, 0) / matched.length) : 0 };
   });
-  const priorityReviewCount = items.filter(item => item.priority === "P0" || item.priority === "P1").length;
-  const preAwardCount = items.filter(item => !/awarded|construction|在建|授标|完工|cancelled|取消/i.test(item.stage)).length;
-  const awardedOrConstructionCount = items.filter(item => /awarded|construction|在建|授标/i.test(item.stage)).length;
   return <>
-    <section className="command-hero">
-      <div className="hero-copy"><span className="live-dot">{tr(lang,"MTL作战底座已上线","MTL WAR-ROOM ONLINE")}</span><h1>{tr(lang,"先看值得赢的，","Focus on what is winnable.")}<br/><em>{tr(lang,"再决定怎么打。","Then decide how to engage.")}</em></h1><p>{tr(lang,`当前数据库已入库 ${items.length.toLocaleString()} 条机会；其中 ${priorityReviewCount} 条为 P0/P1，${preAwardCount} 条处于授标/在建前阶段。演示样例不参与经营统计。`,`The database contains ${items.length.toLocaleString()} persisted opportunities; ${priorityReviewCount} are P0/P1 and ${preAwardCount} are pre-award. Demo samples are excluded from operational metrics.`)}</p><div className="hero-buttons"><button onClick={() => openOpportunity(focus)}>{tr(lang,"查看机会工作台","Open opportunity workspace")} <span>↗</span></button><button className="hero-push" onClick={() => quickPush(focus)}>↗ {tr(lang,"一键推送","1-click push")}</button></div></div>
-      <div className="hero-spotlight">
-        <div className="spotlight-top"><span>{tr(lang,"今日关注","TODAY’S FOCUS")}</span><span className="signal">{focus.priority}</span></div>
-        <h3>{lang === "zh" ? focus.title : focus.titleEn}</h3><p>{opportunityInsight(focus, lang)}</p>
-        <div className="spotlight-bottom"><ScoreRing value={focus.score}/><div><small>{tr(lang,"可服务空间","Addressable")}</small><strong>{focus.addressable}</strong></div><div><small>{tr(lang,"最佳动作","Best action")}</small><strong>{actionLabel(lang,focusRow?.action ?? "review")}</strong></div></div>
-      </div>
-      <div className="hero-pattern"><i></i><i></i><i></i></div>
-    </section>
-
-    <section className="stats-strip">
-      <div><span className="stat-icon cyan">↑</span><p><small>{tr(lang,"三国有效记录","Valid 3-country records")}</small><strong>{items.length.toLocaleString()}</strong><em>{tr(lang,"数据库记录","Database records")}</em></p></div>
-      <div><span className="stat-icon coral">◆</span><p><small>{tr(lang,"优先人工复核","Priority human review")}</small><strong>{priorityReviewCount.toLocaleString()}</strong><em>{tr(lang,"数据库统计","Database count")}</em></p></div>
-      <div><span className="stat-icon violet">◫</span><p><small>{tr(lang,"招标前窗口","Pre-award window")}</small><strong>{preAwardCount.toLocaleString()}</strong><em>{tr(lang,"按阶段字段统计","By recorded stage")}</em></p></div>
-      <div><span className="stat-icon green">⇄</span><p><small>{tr(lang,"授标 / 在建","Awarded / construction")}</small><strong>{awardedOrConstructionCount.toLocaleString()}</strong><em>{tr(lang,"按阶段字段统计","By recorded stage")}</em></p></div>
-    </section>
-
     {followUp && <FollowUpPanel controls={controls} lang={lang} rows={followUp} open={openFollowUp} dispatch={dispatch} queue={queue}/>}
+    {items.length > 0 && <details className="ov-more-panels">
+      <summary>{tr(lang,"重点机会、区域与行业分布、协同动态", "Priority projects, regional and sector data, collaboration feed")}</summary>
     <div className="dashboard-grid">
       <section className="panel focus-list">
         <div className="panel-head"><div><span className="section-kicker">FOCUS NOW</span><h2>{tr(lang,"重点机会","Priority opportunities")}</h2></div><button onClick={() => openOpportunity(items[0])}>{tr(lang,"查看首条","Open first")} →</button></div>
@@ -671,6 +627,7 @@ function CommandView({ lang, controls, openFollowUp, tasks, now, dispatch, queue
       </div></section>
       <section className="panel activity-panel"><div className="panel-head"><div><span className="section-kicker">LIVE FEED</span><h2>{tr(lang,"协同动态","Collaboration feed")}</h2></div><button onClick={showReceipts}>{tr(lang,"伙伴回执","Partner receipts")} →</button></div><div className="activity-list">{collaborationActivity.length ? collaborationActivity.map(item => <div key={item.id}><i className={item.tone}></i><p><strong>{item.actor}</strong><span>{lang === "zh" ? item.action : item.action.replace("新增了机会记录","created an opportunity").replace("将机会移入暂不跟踪","archived an opportunity").replace("恢复机会跟踪","restored opportunity tracking").replace("发起机会协同分发","started opportunity collaboration").replace("建立了伙伴互锁","created a partner lock").replace("更新了伙伴互锁进展","updated partner progress").replace("结束了伙伴互锁","closed a partner lock").replace("打开了伙伴回执页","opened the receipt link").replace("已确认接收并开始跟进","confirmed receipt and started follow-up").replace("完成伙伴推送","sent partner push").replace("伙伴推送失败，需检查","partner push failed").replace("完成一次数据源扫描","completed a source scan")}</span><small>{new Date(item.time).toLocaleString(lang === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small></p></div>) : <p className="activity-empty">{tr(lang,"暂无真实协同事件；发生机会新增、归档、分发或推送后将自动显示。","No collaboration events yet. New opportunities, archiving, distributions and pushes will appear here automatically.")}</p>}</div></section>
     </div>
+    </details>}
   </>;
 }
 
@@ -1803,6 +1760,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
   const followUpFilters = useFollowUpFilters();
   const scrollTarget = useRef("");
   const [dispatchTarget, setDispatchTarget] = useState("");
+  const [radarStale, setRadarStale] = useState(false);
   const [dispatchStale, setDispatchStale] = useState(false);
   const [leadDistributions, setLeadDistributions] = useState<LeadDistributionView[]>(initialLeadDistributions);
   const [sourceScanRuns, setSourceScanRuns] = useState<SourceScanRunView[]>(initialSourceScanRuns);
@@ -1852,7 +1810,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
     return () => { active = false; window.clearInterval(timer); };
   }, [view, leadDistributions, missingSections]);
   const [selected, setSelected] = useState<Opportunity>(initialManualOpportunities[0] ?? opportunities[0]);
-  const [detailOrigin, setDetailOrigin] = useState<"radar" | "follow-up" | null>(null);
+  const [detailOrigin, setDetailOrigin] = useState<"radar" | "follow-up" | "overview" | null>(null);
   const detailOpen = detailOrigin !== null;
   const [shareOpen, setShareOpen] = useState(false);
   const [shareItems, setShareItems] = useState<Opportunity[]>([]);
@@ -1903,13 +1861,14 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
       try {
         const [rows, tracking, runs, count, refreshedAt] = await Promise.all([getManualOpportunities(), getOpportunityTracking(), getSourceScanRuns(), getSourceScanRunCount(), getLatestOpportunityRefreshAt()]);
         if (!active) return;
+        setRadarStale(false);
         setManualOpportunities(rows);
         setOpportunityTrackingRows(tracking);
         setSourceScanRuns(runs);
         setSourceScanRunCount(count);
         setLatestRefreshAt(refreshedAt);
         setGoldenIds(new Set(rows.filter(item => item.golden).map(item => item.id)));
-      } catch { /* Keep the last successfully loaded dashboard state. */ }
+      } catch { if (active) setRadarStale(true); }
       finally { busy = false; }
     };
     const timer = window.setInterval(() => { void refreshOpportunityData(); }, 30000);
@@ -1986,16 +1945,23 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
     showToast(editing ? tr(lang,"已更新 ePlus 归档","ePlus record updated") :
       tr(lang,"已转机会点，可在「ePlus 归档」查看","Converted. View in the ePlus archive."));
   };
-  const openOpportunity = (item: Opportunity, origin: "radar" | "follow-up" = "radar") => {
-    if (view !== "radar") { changeTrackingFilter("tracked"); setAddedFilter(allDates); }
-    if (origin === "follow-up") scrollTarget.current = "opportunity-detail";
+  const openOpportunity = (item: Opportunity, origin: "radar" | "follow-up" | "overview" = "radar") => {
+    if (view !== "radar") {
+      changeTrackingFilter(origin === "overview" ? "all" : "tracked");
+      setAddedFilter(allDates);
+      setSearch("");
+      setCountry("全部国家");
+      setIndustry("全部行业");
+      setPriority("全部优先级");
+    }
+    if (origin !== "radar") scrollTarget.current = "opportunity-detail";
     setSelected(item);
     setDetailOrigin(origin);
     setView("radar");
   };
   const closeDetail = () => {
-    if (detailOrigin === "follow-up") {
-      scrollTarget.current = "follow-up";
+    if (detailOrigin === "follow-up" || detailOrigin === "overview") {
+      scrollTarget.current = detailOrigin;
       setView("command");
     }
     setDetailOrigin(null);
@@ -2147,9 +2113,14 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
           </span>
           <button type="button" onClick={() => window.location.reload()}>{tr(lang,"重新加载","Reload")}</button>
         </div>}
+        {radarStale && (view==="command" || view==="radar") && <p role="alert">{tr(lang,"雷达刷新失败，当前显示上次记录。","Radar refresh failed. Showing previous records.")}</p>}
         {dispatchStale && (view==="dispatch" || view==="command" || view==="radar") && <p role="alert">{tr(lang,"分发刷新失败，当前显示上次记录。","Dispatch refresh failed. Showing previous records.")}</p>}
+        {canInternal && view==="command" && <Overview lang={lang} today={today} items={allOpportunities}
+          tracking={trackingById} tasks={missingSections.includes("lead-distributions") ? null : leadDistributions}
+          directory={dispatchOwners} user={profile.name} open={item => openOpportunity(item, "overview")}
+          collaborate={() => setView("partners")}/>}
         {view==='command'&&<CommandView controls={followUpFilters} openFollowUp={item=>openOpportunity(item,"follow-up")} lang={lang} now={now} tasks={missingSections.includes("lead-distributions")?null:leadDistributions}
-          dispatch={quickDispatch} queue={id=>{scrollTarget.current="task-queue";setDispatchTarget(id);setView("dispatch")}} items={rankedActiveOpportunities} openOpportunity={openOpportunity} quickPush={quickPush} openCountry={openCountry} collaborationActivity={collaborationActivity} showReceipts={()=>setView("partners")}/>}
+          dispatch={quickDispatch} queue={id=>{scrollTarget.current="task-queue";setDispatchTarget(id);setView("dispatch")}} items={rankedActiveOpportunities} openOpportunity={openOpportunity} openCountry={openCountry} collaborationActivity={collaborationActivity} showReceipts={()=>setView("partners")}/>}
         {view==='radar'&&<div className="workspace-view radar-view"><div className="view-intro compact"><div><span className="section-kicker">OPPORTUNITY RADAR</span><h1>{isPartnerUser ? tr(lang,"伙伴线索视图","Partner Lead View") : tr(lang,"机会雷达","Opportunity Radar")}</h1><p>{isPartnerUser ? tr(lang,"仅展示伙伴可见的项目公开信息、联系人、采购入口和协同方案","Shows partner-visible public project information, contacts, procurement entry and collaboration solutions only") : tr(lang,"以证据、窗口与方案匹配为核心排序","Ranked by evidence, timing and solution fit")}</p></div><div className="radar-actions">{canInternal ? <button onClick={saveView}>{tr(lang,"保存视图","Save view")}</button> : null}{canInternal && <button className="radar-export" onClick={openExport}>⇩ {tr(lang,"自定义导出","Custom export")}</button>}{canInternal ? <button className="primary" onClick={()=>setManualImportOpen(true)}>＋ {tr(lang,"手工录入机会","Manual entry")}</button> : null}</div></div>{isPartnerUser ? <div className="partner-access-notice top"><strong>{tr(lang,"伙伴访问范围已限制","Partner access is restricted")}</strong><span>{tr(lang,"你可以查看线索公开全貌和协同动作，但内部经营评分、赢单判断、竞争策略、Owner、金种子和其他伙伴信息不会展示。","You can view the partner-safe lead overview and collaboration actions; internal scores, win assessment, competitive strategy, owner, golden seed and other partner information are not shown.")}</span></div> : null}
           {canInternal && <RadarDateFilter lang={lang} today={today} count={todayCount} value={addedFilter}
             onChange={value => { setAddedFilter(value); setDetailOrigin(null); setBulkIds(new Set()); }} />}
