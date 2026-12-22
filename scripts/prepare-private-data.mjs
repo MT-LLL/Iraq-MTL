@@ -28,11 +28,12 @@ if (!Object.keys(managers).length) throw new Error("Empty partner directory");
 const directory = String(await read("app/meed-contacts.ts"));
 const contacts = JSON.parse(directory.slice(directory.indexOf("{"), directory.lastIndexOf("}") + 1));
 const sql = (value) => "'" + String(value ?? "").replaceAll("'", "''") + "'";
+const insert = process.argv[4] === "--missing-only" ? "INSERT OR IGNORE" : "INSERT OR REPLACE";
 const statements = [
-  "INSERT OR REPLACE INTO internal_resources(name,content) VALUES ('response-template'," +
+  insert + " INTO internal_resources(name,content) VALUES ('response-template'," +
     sql(workbook.toString("base64")) +
     ");",
-  "INSERT OR REPLACE INTO internal_resources(name,content) VALUES ('partner-managers'," +
+  insert + " INTO internal_resources(name,content) VALUES ('partner-managers'," +
     sql(JSON.stringify(managers)) +
     ");",
 ];

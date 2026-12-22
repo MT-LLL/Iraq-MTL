@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { countrySourceStrategies, enrichmentFieldMatrix, enrichmentSourcePlaybook, huaweiOfficialSolutionCatalog, type IndustryDispatchOwner, marketingContentLibrary, meedAudit, meedLatestIngestion, meedLiveVerification, opportunities, opportunityRadarLayers, partnerDirectory as demoDirectory, sourceConnectorConfig, sourceCoverage, sourceKeywordLibrary, sourceScanCadencePlan, type Country, type MarketingContent, type MarketingContentType, type Opportunity, type PartnerDirectoryEntry, type Priority } from "./data";
+import { releaseV2, countrySourceStrategies, enrichmentFieldMatrix, enrichmentSourcePlaybook, huaweiOfficialSolutionCatalog, type IndustryDispatchOwner, marketingContentLibrary, meedAudit, meedLatestIngestion, meedLiveVerification, opportunities, opportunityRadarLayers, partnerDirectory as demoDirectory, sourceConnectorConfig, sourceCoverage, sourceKeywordLibrary, sourceScanCadencePlan, type Country, type MarketingContent, type MarketingContentType, type Opportunity, type PartnerDirectoryEntry, type Priority } from "./data";
 import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportunity, decideRegistration, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPendingRegistrations, getSourceScanRunCount, getSourceScanRuns, getLatestOpportunityRefreshAt, recordPush, respondLeadDistribution, saveOpportunityView, setOpportunityTracking, type CollaborationActivityView, type LeadDistributionView, type OpportunityTrackingView, type PendingRegistrationView, type PushJobView, type SourceScanRunView } from "./actions";
 import type { AppProfile } from "./AccountGate";
 import { addedRange, allDates, baghdadDate, matchesAddedDate, type AddedFilter } from "./radar-date";
@@ -683,10 +683,23 @@ function UpdatesView({ lang, scanRuns }: { lang: Lang; scanRuns: SourceScanRunVi
     return labels[field] || field;
   };
   return <div className="workspace-view updates-view">
+    <section className="panel release-milestone" aria-labelledby="release-title">
+      <header>
+        <strong>{releaseV2.id}</strong>
+        <span>{tr(lang, releaseV2.period, releaseV2.periodEn)}</span>
+        <time dateTime={releaseV2.publishedAt}>{releaseV2.publishedAt}</time>
+      </header>
+      <h1 id="release-title">{tr(lang, releaseV2.title, releaseV2.titleEn)}</h1>
+      <ul>{(lang === "zh" ? releaseV2.highlights : releaseV2.highlightsEn).map(note => <li key={note}>{note}</li>)}</ul>
+      <details>
+        <summary>{tr(lang, "导出、稳定性与界面改进", "Exports, stability and interface improvements")}</summary>
+        <ul>{(lang === "zh" ? releaseV2.platformUpdates : releaseV2.platformUpdatesEn).map(note => <li key={note}>{note}</li>)}</ul>
+      </details>
+    </section>
     <div className="view-intro refresh-view-intro">
       <div>
         <span className="section-kicker">OPPORTUNITY INTELLIGENCE</span>
-        <h1>{tr(lang, "机会清单刷新纪要", "Opportunity Refresh Digest")}</h1>
+        <h2>{tr(lang, "机会清单刷新纪要", "Opportunity Refresh Digest")}</h2>
         <p>{tr(lang, "每次成功刷新形成独立快照：查看新增机会、已有项目变化和重点新增项目。", "Each refresh gets its own snapshot of new opportunities, meaningful changes and top new projects.")}</p>
       </div>
       <div className="refresh-summary-badge">

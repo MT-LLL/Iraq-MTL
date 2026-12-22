@@ -1554,3 +1554,12 @@ dialog.eplus-dialog {
 @media (max-width: 620px) {
   .partner-switch button { flex: 1; padding-inline: 6px; }
 }
+
+.release-milestone { margin-bottom: 20px; padding: 20px 24px; border-top: 4px solid #107c72; }
+.release-milestone header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: #095960; font-weight: 700; }
+.release-milestone header strong { padding: 4px 10px; color: white; background: #095960; border-radius: 7px; }
+.release-milestone time { margin-left: auto; font-weight: 500; color: var(--muted); font-size: var(--text-label); }
+.release-milestone h1, .refresh-view-intro h2 { font-size: 1.25rem; font-weight: 750; margin: 10px 0; }
+.release-milestone ul { list-style: disc; padding-left: 1.25em; font-size: var(--text-copy); line-height: 1.7; }
+.release-milestone li + li { margin-top: 5px; }
+.release-milestone summary { margin-top: 12px; color: #096862; font-weight: 650; cursor: pointer; }

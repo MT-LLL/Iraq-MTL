@@ -1326,8 +1326,44 @@ export const meedLatestIngestion = {
   ],
 };
 
+// Keep the milestone independent of the build-specific commit and refresh history.
+export const releaseV2: ReleaseUpdate = {
+  id: "V2.0",
+  period: "大版本更新",
+  periodEn: "Major release",
+  title: "从机会发现到伙伴跟进与赢单归档",
+  titleEn: "From opportunity discovery to partner follow-up and deal outcomes",
+  publishedAt: "2026-12-22",
+  dataSource: "MTL 平台版本记录",
+  dataSourceEn: "MTL release history",
+  status: "published",
+  stats: [],
+  highlights: [
+    "机会雷达可按首次入库日期筛选。转入 ePlus 归档后，可标记待确认、已赢单或未赢单。",
+    "经营总览可按分发状态查看项目，分发前可修改接收人的姓名、邮箱和电话。",
+    "伙伴推送支持直接填写邮箱、核验外发许可并查看回执。确认后可按项目建立互锁，记录工作包和跟进进展。",
+  ],
+  highlightsEn: [
+    "Filter the radar by date added. Mark archived ePlus opportunities as pending, won or lost.",
+    "Open projects by dispatch status and edit the recipient’s name, email and phone before sending.",
+    "Enter a partner email, verify sharing rights and view feedback. Confirmed projects can be linked to a work package and progress history.",
+  ],
+  keyOpportunities: [],
+  platformUpdates: [
+    "修复 Response 模板导出，支持分批下载。伙伴邮件和内部周报不再展示 MEED 原始链接。",
+    "改进采集重试和 AI 分析保存，扩展页面宽度，增加大字模式和更清晰的详情页签。",
+  ],
+  platformUpdatesEn: [
+    "Response exports support batch downloads. Partner emails and internal weekly reports omit original MEED links.",
+    "Improved ingestion retries and AI analysis storage. Wider layouts, larger text and clearer detail tabs improve readability.",
+  ],
+  nextActions: [],
+  nextActionsEn: [],
+};
+
 export const releaseUpdateLog: ReleaseUpdate[] = [
   autoReleaseUpdate,
+  releaseV2,
   {
     id: "ISSUE-2026-W37-ACCESS",
     period: "第37周 · 2026-09-10",

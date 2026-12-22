@@ -60,6 +60,13 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           node scripts/upgrade-d1.mjs --remote
 
+      - name: Carry forward missing V2.0 resources from the outgoing production version
+        if: github.event.before == '807a9456e0fc6f52a6cd5026404d2282661e416f'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/v2-cutover.mjs --remote
+
       - name: Deploy to Cloudflare Workers
         shell: bash
         env:

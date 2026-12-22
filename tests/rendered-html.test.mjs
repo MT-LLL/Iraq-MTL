@@ -783,3 +783,14 @@ test("dashboard and partner portal share scalable text with a 13px minimum at br
     assert.ok(px >= 13, `Text size ${value}${unit} is too small`);
   }
 });
+
+test("V2.0 is a persistent milestone separate from builds and refresh history", async () => {
+  const [data, ui, pkg, layout] = await Promise.all([
+    read("../app/data.ts"), read("../app/OpsConsole.tsx"), read("../package.json"), read("../app/layout.tsx"),
+  ]);
+  assert.equal(JSON.parse(pkg).version, "2.0.0");
+  assert.match(data, /export const releaseV2: ReleaseUpdate = \{\s*id: "V2\.0"/);
+  assert.match(data, /autoReleaseUpdate,\s*releaseV2,/);
+  assert.match(ui, /releaseV2\.id[\s\S]*releaseV2\.highlightsEn[\s\S]*refreshRuns\.map/);
+  assert.match(layout, /Iraq MTL V2\.0/);
+});

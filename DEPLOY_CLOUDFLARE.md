@@ -36,7 +36,7 @@ To rehearse using an initialized local D1 database, run the following command.
 
 The production workflow uses the same script with `--remote` after `npm run check` passes. The database name is `mssd_mtl_prod`. Confirm the target and backup before a manual production upgrade.
 
-Before releasing, follow the [private data migration guide](docs/PRIVATE_DATA.md). The deployment workflow creates the table but never loads its contents. Merging to main triggers a production deployment.
+Before releasing, follow the [private data migration guide](docs/PRIVATE_DATA.md). The one-time V2.0 cutover carries forward missing resources from the outgoing production tree. Later deployments only ensure the table exists. Merging to main triggers a production deployment.
 
 ## 3. Configure secrets and variables
 
