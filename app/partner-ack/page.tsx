@@ -1,4 +1,4 @@
-import { acknowledgePartnerPush, getPartnerPushConfirmation } from "../actions";
+import { getPartnerPushConfirmation } from "../actions";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 type Lang = "zh" | "en";
@@ -16,18 +16,8 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
   const requestedLang: Lang = single(params.lang) === "en" ? "en" : "zh";
   const id = single(params.push);
   const token = single(params.token);
-  const confirm = single(params.confirm) === "1";
-  const note = single(params.note);
   const selectedOpportunityId = single(params.opportunity);
-  let confirmed = single(params.confirmed) === "1";
-  if (confirm && id && token) {
-    try {
-      await acknowledgePartnerPush({ id, token, note });
-      confirmed = true;
-    } catch {
-      confirmed = false;
-    }
-  }
+  const retry = single(params.retry) === "1";
   let data;
   try {
     data = await getPartnerPushConfirmation({ id, token });
@@ -41,7 +31,7 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
     </main>;
   }
   const lang = data.lang;
-  const alreadyConfirmed = confirmed || data.acknowledgementStatus === "confirmed";
+  const alreadyConfirmed = data.acknowledgementStatus === "confirmed";
   const openedLabel = data.openedAt
     ? `${tr(lang, "已打开", "Opened")} ${new Date(data.openedAt).toLocaleString(lang === "zh" ? "zh-CN" : "en-US")}${data.openCount > 1 ? ` · ${data.openCount} ${tr(lang, "次", "times")}` : ""}`
     : tr(lang, "打开后自动记录", "Open is tracked automatically");
@@ -78,6 +68,9 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
         </div>
       </section> : null}
 
+      {retry && !alreadyConfirmed && <p role="alert" className="send-blocker">{tr(lang,
+        "回执未保存，请重新填写备注并提交。若仍失败，请联系发送人。",
+        "Your confirmation was not saved. Re-enter your note and submit again or contact the sender.")}</p>}
       <div className={`ack-confirm-panel ${alreadyConfirmed ? "confirmed" : "pending"}`}>
         <div>
           <span>{tr(lang, "伙伴回执", "Partner acknowledgement")}</span>
@@ -87,12 +80,11 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
         {alreadyConfirmed ? <div className="ack-success-mini">
           <b>{tr(lang, "已完成", "Completed")}</b>
           <small>{data.acknowledgedAt ? new Date(data.acknowledgedAt).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : tr(lang, "刚刚确认", "Just confirmed")}</small>
-        </div> : <form method="get" action="/partner-ack" className="ack-form ack-form-top">
+        </div> : <form method="post" action="/partner-ack/confirm" id="partner-confirmation" className="ack-form ack-form-top">
           <input type="hidden" name="push" value={data.id}/>
           <input type="hidden" name="token" value={token}/>
           <input type="hidden" name="lang" value={lang}/>
-          <input type="hidden" name="confirm" value="1"/>
-          <label>{tr(lang, "反馈备注（可选）", "Feedback note (optional)")}<textarea name="note" placeholder={tr(lang, "例如：已收到，计划本周确认客户入口和投标资格。", "Example: received; we will verify customer access and bid qualification this week.")}/></label>
+          <label>{tr(lang, "反馈备注（可选）", "Feedback note (optional)")}<textarea name="note" maxLength={500} placeholder={tr(lang, "例如：已收到，计划本周确认客户入口和投标资格。", "Example: received; we will verify customer access and bid qualification this week.")}/></label>
           <button type="submit">{tr(lang, "我已收到并开始跟进", "Confirm receipt and start follow-up")}</button>
         </form>}
       </div>
@@ -110,7 +102,7 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
               <div><small>{tr(lang, "项目金额", "Project value")}</small><strong>{item.value}</strong></div>
               <div><small>{tr(lang, "关键节点", "Key milestone")}</small><strong>{item.deadline}</strong></div>
               <div><small>{tr(lang, "资金状态", "Funding")}</small><strong>{item.funding}</strong></div>
-              <div><small>{tr(lang, "来源", "Source")}</small><strong>{item.source}</strong></div>
+              {item.source && <div><small>{tr(lang, "来源", "Source")}</small><strong>{item.source}</strong></div>}
             </div>
             <section className="ack-block"><strong>{tr(lang, "项目背景与介绍", "Project background and introduction")}</strong><p>{item.background}</p></section>
             <section className="ack-block">
@@ -119,9 +111,9 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
                 <span>{solution.domain}</span><b>{solution.name}</b><small>{solution.role}</small>
               </div>)}</div>
             </section>
-            <section className="ack-block contact">
+            {item.contact.procurementEntry && <section className="ack-block contact">
               <strong>{tr(lang,"采购入口","Procurement entry")}</strong><p>{item.contact.procurementEntry}</p>
-            </section>
+            </section>}
             <section className="ack-block muted"><strong>{tr(lang, "伙伴下一步", "Partner next steps")}</strong><p>{item.insight}</p></section>
           </div>
         </details>)}
@@ -130,14 +122,9 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
       {alreadyConfirmed ? <div className="ack-success-banner">
         <strong>{tr(lang, "伙伴协同已完成", "Partner collaboration completed")}</strong>
         <span>{tr(lang, "华为团队已收到你的确认，回执与SLA状态已经同步更新。", "Huawei has received your confirmation; the receipt and SLA status are now synchronized.")}</span>
-      </div> : <form method="get" action="/partner-ack" className="ack-form">
-        <input type="hidden" name="push" value={data.id}/>
-        <input type="hidden" name="token" value={token}/>
-        <input type="hidden" name="lang" value={lang}/>
-        <input type="hidden" name="confirm" value="1"/>
-        <label>{tr(lang, "反馈备注（可选）", "Feedback note (optional)")}<textarea name="note" placeholder={tr(lang, "例如：已收到，计划本周确认客户入口和投标资格。", "Example: received; we will verify customer access and bid qualification this week.")}/></label>
-        <button type="submit">{tr(lang, "确认收到线索", "Confirm receipt")}</button>
-      </form>}
+      </div> : <div className="ack-form">
+        <button type="submit" form="partner-confirmation">{tr(lang, "确认收到线索", "Confirm receipt")}</button>
+      </div>}
     </section>
   </main>;
 }

@@ -1,3 +1,4 @@
+import { receiptOrigin } from "./receipt-url";
 import { parseEmailRecipients } from "./email-recipients";
 import { partnerMessage } from "./partner-message";
 import { env } from "cloudflare:workers";
@@ -130,7 +131,7 @@ function outlookOpportunityCard(item: Opportunity, audience: Audience, lang: Lan
 export function buildContent(opportunities: Opportunity[], audience: Audience, actorName: string, lang: Lang, context: PushDeliveryContext = {}) {
   if (audience === "internal") return buildInternalContent(opportunities, audience, actorName, lang, context);
   if (audience !== "partner") throw new Error("INVALID_AUDIENCE");
-  const site = (runtimeEnv().MSSD_SITE_URL || "http://localhost:3000").trim().replace(/\/+$/, "");
+  const site = receiptOrigin();
   const query = new URLSearchParams({ push: context.pushId ?? "", token: context.ackToken ?? "", lang });
   return partnerMessage(opportunities, lang, site + "/partner-ack?" + query.toString());
 }

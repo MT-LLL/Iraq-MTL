@@ -1,3 +1,4 @@
+import { withoutMeedLinks } from "./publication";
 import type { Opportunity } from "./data";
 import type { PartnerOpportunityView } from "./PartnerPortal";
 import { localText, localTerm, opportunityBrief } from "./localization";
@@ -16,7 +17,7 @@ export function partnerBrief(item: Opportunity, lang: "zh" | "en") {
     lang === "zh"
       ? "请核实采购公告、投标资格和本地交付条件，再确认下一步协同安排。"
       : "Check the procurement notice, bidding requirements and local delivery scope before agreeing next steps.";
-  return {
+  return withoutMeedLinks({
     id: item.id,
     title,
     meta,
@@ -29,7 +30,7 @@ export function partnerBrief(item: Opportunity, lang: "zh" | "en") {
     insight,
     solutions: brief.solutionItems.map(({ domain, name, role }) => ({ domain, name, role })),
     contact: brief.contactDetails,
-  };
+  });
 }
 
 export function partnerSafeOpportunities(catalog: Opportunity[]): PartnerOpportunityView[] {
@@ -40,7 +41,7 @@ export function partnerSafeOpportunities(catalog: Opportunity[]): PartnerOpportu
     const en = partnerBrief(item, "en");
     return {
       id: item.id,
-      title: { zh: item.title, en: item.titleEn },
+      title: { zh: zh.title, en: en.title },
       country: { zh: localTerm("zh", item.country), en: localTerm("en", item.country) },
       city: { zh: localText("zh", item.city), en: localText("en", item.city) },
       industry: { zh: localTerm("zh", item.industry), en: localTerm("en", item.industry) },

@@ -1,3 +1,4 @@
+import { withoutMeedLinks } from "./publication";
 import type { Edition, Language, WeeklyReportSnapshot } from "./reports";
 
 export function reportMetrics(snapshot: WeeklyReportSnapshot, audience: Edition, language: Language) {
@@ -32,7 +33,8 @@ export function reportMetrics(snapshot: WeeklyReportSnapshot, audience: Edition,
   return metrics;
 }
 
-export function renderReport(snapshot: WeeklyReportSnapshot, audience: Edition, language: Language) {
+export function renderReport(input: WeeklyReportSnapshot, audience: Edition, language: Language) {
+  const snapshot = withoutMeedLinks(input);
   const zh = language === "zh";
   const metrics = reportMetrics(snapshot, audience, language);
   const safe = (value: string) =>

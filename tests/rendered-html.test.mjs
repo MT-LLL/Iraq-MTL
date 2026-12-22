@@ -43,7 +43,7 @@ test("command dashboard keeps solution fit and live feed language-isolated", asy
   assert.match(consoleSource, /Power \/ New Energy/);
   assert.match(consoleSource, /Healthcare \/ Finance/);
   assert.match(consoleSource, /Collaboration feed/);
-  assert.match(consoleSource, /All records/);
+  assert.match(consoleSource, /Partner receipts/);
   assert.match(consoleSource, /item\.action\.replace/);
   assert.match(consoleSource, /new Date\(item\.time\)/);
   assert.doesNotMatch(consoleSource, /<h2>行业 × 方案热度<\/h2>/);
@@ -195,10 +195,13 @@ test("supports audited email delivery without a separate navigation tab", async 
   assert.match(styles, /\.ack-completion-facts/);
   assert.match(styles, /\.ack-confirm-panel/);
   assert.match(styles, /\.ack-form\.ack-form-top/);
-  assert.match(partnerAckPage, /method="get" action="\/partner-ack"/);
+  assert.match(partnerAckPage, /method="post" action="\/partner-ack\/confirm"/);
+  assert.equal(partnerAckPage.match(/textarea name="note"/g)?.length, 1);
+  assert.match(partnerAckPage, /form="partner-confirmation"/);
   assert.match(partnerAckPage, /Confirm receipt and start follow-up/);
   assert.match(partnerAckPage, /openedLabel/);
-  assert.match(partnerAckPage, /name="confirm" value="1"/);
+  assert.doesNotMatch(partnerAckPage, /params\.confirmed|params\.confirm|params\.note/);
+  assert.match(partnerAckPage, /const alreadyConfirmed = data\.acknowledgementStatus === "confirmed"/);
   assert.match(partnerAckPage, /name="lang" value=\{lang\}/);
   assert.match(partnerAckPage, /const requestedLang: Lang = single\(params\.lang\) === "en" \? "en" : "zh"/);
   assert.doesNotMatch(partnerAckPage, /线索链接无效或已过期 \/ Invalid or expired lead link/);

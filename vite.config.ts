@@ -37,6 +37,9 @@ export default defineConfig(async ({ command }) => {
     environments: {
       rsc: {
         define: {
+          // The production Worker still serves the old receipt page before merge.
+          __RECEIPT_PREVIEW_ORIGIN__: JSON.stringify(process.env.WORKERS_CI_BRANCH === "codex/phase-one-data-integrity"
+            ? "https://codex-phase-one-data-integrity-iraq-mtl.lihui9329.workers.dev" : ""),
           __PREVIEW_RESPONSE_XLSX__: JSON.stringify(command === "build" ? await previewTemplate() : ""),
         },
         optimizeDeps: {

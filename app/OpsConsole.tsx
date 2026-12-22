@@ -6,7 +6,9 @@ import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportuni
 import type { AppProfile } from "./AccountGate";
 import { addedRange, allDates, baghdadDate, matchesAddedDate, type AddedFilter } from "./radar-date";
 import { RadarDateFilter } from "./RadarDateFilter";
+import { withoutMeedLinks } from "./publication";
 import { parseEmailRecipients } from "./email-recipients";
+import { PartnerReceipts } from "./PartnerReceipts";
 import { PartnerSharing, sharingStatus } from "./PartnerSharing";
 import { OpportunityTabs, type OpportunityTab } from "./OpportunityTabs";
 import { EPlusDialog } from "./EPlusDialog";
@@ -33,7 +35,7 @@ const navItems: { id: View; zh: string; en: string; glyph: string; badge?: strin
   { id: "radar", zh: "机会雷达", en: "Opportunity Radar", glyph: "◎" },
   ...(MTL_LIBRARY_ENABLED ? [{ id: "mtl" as const, zh: "MTL内容库", en: "MTL Library", glyph: "▣" }] : []),
   { id: "dispatch", zh: "线索分发", en: "Lead Dispatch", glyph: "⇄", badge: "0" },
-  { id: "partners", zh: "伙伴协同", en: "Partner Collaboration", glyph: "◇", badge: "3" },
+  { id: "partners", zh: "伙伴协同", en: "Partner Collaboration", glyph: "◇" },
   { id: "weekly-report", zh: "运营周报", en: "Weekly Report", glyph: "▥" },
   { id: "approvals", zh: "账户审批", en: "Account Approval", glyph: "✓" },
   { id: "imports", zh: "数据与导入", en: "Data & Imports", glyph: "↥" },
@@ -589,7 +591,7 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
   );
 }
 
-function CommandView({ lang, controls, openFollowUp, tasks, now, dispatch, queue, items, openOpportunity, quickPush, openCountry, collaborationActivity }: { controls: ReturnType<typeof useFollowUpFilters>; openFollowUp: (item: Opportunity) => void; tasks: LeadDistributionView[] | null; now: number; dispatch: (item: Opportunity)=>void; queue:(id:string)=>void; lang: Lang; items: Opportunity[]; openOpportunity: (item: Opportunity) => void; quickPush: (item: Opportunity) => void; openCountry: (country: Country) => void; collaborationActivity: CollaborationActivityView[] }) {
+function CommandView({ lang, controls, openFollowUp, tasks, now, dispatch, queue, items, openOpportunity, quickPush, openCountry, collaborationActivity, showReceipts }: { showReceipts: () => void; controls: ReturnType<typeof useFollowUpFilters>; openFollowUp: (item: Opportunity) => void; tasks: LeadDistributionView[] | null; now: number; dispatch: (item: Opportunity)=>void; queue:(id:string)=>void; lang: Lang; items: Opportunity[]; openOpportunity: (item: Opportunity) => void; quickPush: (item: Opportunity) => void; openCountry: (country: Country) => void; collaborationActivity: CollaborationActivityView[] }) {
   const followUp = useMemo(() => tasks && followUpRows(items, tasks, now), [items, tasks, now]);
   const focusRow = followUp?.find(row => row.attention && !row.expired) ?? followUp?.find(row => !row.expired) ?? followUp?.[0];
   const focus = focusRow?.item ?? items[0];
@@ -657,7 +659,7 @@ function CommandView({ lang, controls, openFollowUp, tasks, now, dispatch, queue
       <section className="panel sector-panel"><div className="panel-head"><div><span className="section-kicker">SOLUTION FIT</span><h2>{tr(lang,"行业机会分布","Opportunity distribution by sector")}</h2></div></div><div className="sector-list">
         {sectorRows.map(row => <div key={row.zh}><span><strong>{lang === "zh" ? row.zh : row.en}</strong><small>{lang === "zh" ? row.zhSolutions : row.enSolutions}</small></span><i><b style={{width:`${row.heat}%`}}></b></i><em>{row.count} {tr(lang,"项","items")}</em></div>)}
       </div></section>
-      <section className="panel activity-panel"><div className="panel-head"><div><span className="section-kicker">LIVE FEED</span><h2>{tr(lang,"协同动态","Collaboration feed")}</h2></div><button>{tr(lang,"全部记录","All records")} →</button></div><div className="activity-list">{collaborationActivity.length ? collaborationActivity.map(item => <div key={item.id}><i className={item.tone}></i><p><strong>{item.actor}</strong><span>{lang === "zh" ? item.action : item.action.replace("新增了机会记录","created an opportunity").replace("将机会移入暂不跟踪","archived an opportunity").replace("恢复机会跟踪","restored opportunity tracking").replace("发起机会协同分发","started opportunity collaboration").replace("完成伙伴推送","sent partner push").replace("伙伴推送失败，需检查","partner push failed").replace("完成一次数据源扫描","completed a source scan")}</span><small>{new Date(item.time).toLocaleString(lang === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small></p></div>) : <p className="activity-empty">{tr(lang,"暂无真实协同事件；发生机会新增、归档、分发或推送后将自动显示。","No collaboration events yet. New opportunities, archiving, distributions and pushes will appear here automatically.")}</p>}</div></section>
+      <section className="panel activity-panel"><div className="panel-head"><div><span className="section-kicker">LIVE FEED</span><h2>{tr(lang,"协同动态","Collaboration feed")}</h2></div><button onClick={showReceipts}>{tr(lang,"伙伴回执","Partner receipts")} →</button></div><div className="activity-list">{collaborationActivity.length ? collaborationActivity.map(item => <div key={item.id}><i className={item.tone}></i><p><strong>{item.actor}</strong><span>{lang === "zh" ? item.action : item.action.replace("新增了机会记录","created an opportunity").replace("将机会移入暂不跟踪","archived an opportunity").replace("恢复机会跟踪","restored opportunity tracking").replace("发起机会协同分发","started opportunity collaboration").replace("打开了伙伴回执页","opened the receipt link").replace("已确认接收并开始跟进","confirmed receipt and started follow-up").replace("完成伙伴推送","sent partner push").replace("伙伴推送失败，需检查","partner push failed").replace("完成一次数据源扫描","completed a source scan")}</span><small>{new Date(item.time).toLocaleString(lang === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small></p></div>) : <p className="activity-empty">{tr(lang,"暂无真实协同事件；发生机会新增、归档、分发或推送后将自动显示。","No collaboration events yet. New opportunities, archiving, distributions and pushes will appear here automatically.")}</p>}</div></section>
     </div>
   </>;
 }
@@ -781,8 +783,8 @@ function PartnersView({ lang, items, onToast, onPush }: { lang: Lang; items: Opp
   const locked = items.filter(item => item.partner);
   const directory = useContext(PartnerDirectoryContext);
   const recommendations = managerPartnerRecommendations(items, directory);
-  return <div className="workspace-view"><div className="view-intro"><div><span className="section-kicker">PARTNER COLLABORATION</span><h1>{tr(lang,"伙伴协同","Partner Collaboration")}</h1><p>{tr(lang,"非独家互锁 · 默认有效期 6 个月 · 过程可追踪","Non-exclusive lock · 6-month validity · traceable progress")}</p></div><button className="primary" onClick={() => onToast(tr(lang,"已创建伙伴邀请草稿","Partner invitation draft created"))}>＋ {tr(lang,"发起伙伴协同","Start partner collaboration")}</button></div>
-    <div className="workflow-banner"><div><strong>2</strong><span>等待伙伴响应</span></div><i></i><div><strong>7</strong><span>互锁培育中</span></div><i></i><div><strong>1</strong><span>60天无进展复核</span></div><i></i><div><strong>3</strong><span>90天内到期</span></div></div>
+  return <div className="workspace-view"><div className="view-intro"><div><span className="section-kicker">PARTNER COLLABORATION</span><h1>{tr(lang,"伙伴协同","Partner Collaboration")}</h1><p>{tr(lang,"查看推送进度、确认时间和伙伴反馈。","Review delivery status, confirmations and partner notes.")}</p></div></div>
+    <PartnerReceipts lang={lang}/>
     <section className="panel recommendation-panel"><div className="panel-head"><div><span className="section-kicker">PARTNER MANAGER RECOMMENDER</span><h2>{tr(lang,"伙伴经理机会推荐","Partner-manager opportunity recommendations")}</h2><span>{tr(lang,"按伙伴国家、等级、互锁历史、机会优先级和产品线契合度自动推荐。","Recommended by partner country, tier, lock history, opportunity priority and product-line fit.")}</span></div><em className="status active">{recommendations.length} {tr(lang,"家伙伴","partners")}</em></div>
       <div className="recommendation-grid">{recommendations.map(group => <article className="partner-recommend-card" key={group.partner.id}><div className="recommend-head"><span className="avatar">{group.partner.managerInitials}</span><div><strong>{group.partner.manager}</strong><small>{group.partner.managerEmail}</small></div><em>{localTerm(lang,group.partner.country)} · {localTerm(lang,group.partner.tier)}</em></div><h3>{group.partner.name}</h3>
         <div className="recommend-list">{group.recommendations.map(rec => <div className="recommend-item" key={rec.item.id}><div><span className={`priority-pill ${priorityClass[rec.item.priority]}`}>{rec.item.priority}</span><strong>{lang==="zh"?rec.item.title:rec.item.titleEn}</strong><small>{rec.reason}</small></div><div className="recommend-score"><b>{rec.score}</b><span>{tr(lang,"推荐分","fit")}</span></div><p><b>{tr(lang,"产品线选项：","Product lines:")}</b>{rec.productLines}</p><p><b>{tr(lang,"项目打法：","Engagement play:")}</b>{rec.strategy}</p><div className="recommend-actions"><button onClick={()=>onPush([rec.item])}>↗ {tr(lang,"推送伙伴","Push")}</button><button onClick={()=>onToast(tr(lang,`已为${group.partner.name}生成${rec.item.id}跟进任务`,`Follow-up task created for ${group.partner.name} / ${rec.item.id}`))}>⇄ {tr(lang,"生成跟进","Create follow-up")}</button></div></div>)}</div>
@@ -1634,11 +1636,13 @@ function ShareModal({ items, lang, canInternal, admin, deliveryStatus, close, on
       if (retry && external) setPartnerRecipient(retry.join(", "));
     } finally { setSending(false); }
   };
-  const previewBriefs = items.slice(0, isBulk ? 3 : 1).map(opportunity => pushOpportunityBrief(audience==="partner"?{...opportunity,contacts:[]}:opportunity, lang));
-  const safePreviewInsight = (opportunity: Opportunity) => partnerSafeOpportunityInsight(opportunity, lang);
+  const previewBriefs = items.slice(0, isBulk ? 3 : 1).map(opportunity => external
+    ? withoutMeedLinks(pushOpportunityBrief({ ...opportunity, contacts: [] }, lang))
+    : pushOpportunityBrief(opportunity, lang));
+  const safePreviewInsight = (opportunity: Opportunity) => withoutMeedLinks(partnerSafeOpportunityInsight(opportunity, lang));
   const fields = audience === 'internal'
     ? [tr(lang,'项目分析','Project analysis'),tr(lang,'华为产品匹配','Huawei product mapping'),tr(lang,'内部评分','Internal score'),tr(lang,'竞争策略','Competitive strategy'),tr(lang,'机会 Owner','Opportunity owner'),tr(lang,'风险与打法','Risk & engagement play')]
-    : [tr(lang,'公开里程碑','Public milestone'),tr(lang,'华为产品匹配','Huawei product mapping'),tr(lang,'采购入口','Procurement entry'),tr(lang,'确认链接','Confirmation link'),tr(lang,'伙伴动作','Partner action')];
+    : [tr(lang,'公开里程碑','Public milestone'),tr(lang,'华为产品匹配','Huawei product mapping'),...(previewBriefs.some(brief => brief.contactDetails.procurementEntry) ? [tr(lang,'采购入口','Procurement entry')] : []),tr(lang,'确认链接','Confirmation link'),tr(lang,'伙伴动作','Partner action')];
   return <div className="modal-backdrop" onMouseDown={close}><div className="modal share-modal-wide" onMouseDown={event=>event.stopPropagation()}>
     <div className="modal-head"><div><span className="section-kicker">ROLE-AWARE PUSH</span><h2>{isBulk ? tr(lang,`批量推送 ${items.length} 个机会`,`Bulk push ${items.length} opportunities`) : tr(lang,"一键推送 1 个机会","1-click push · 1 opportunity")}</h2></div><button onClick={close}>×</button></div>
     <div className="audience-switch"><button className={audience==='partner'?'active':''} disabled={sending} onClick={()=>setAudience('partner')}><strong>{tr(lang,'推送给伙伴','Push to partners')}</strong><small>{tr(lang,'填写邮箱，逐人独立发送','Separate email per recipient')}</small></button>{canInternal&&<button className={audience==='internal'?'active internal':''} disabled={sending || reviewing} onClick={()=>setAudience('internal')}><strong>{tr(lang,'推送给内部','Push internally')}</strong><small>{tr(lang,'保留经营与竞争信息','Retain sales intelligence')}</small></button>}</div>
@@ -1659,7 +1663,7 @@ function ShareModal({ items, lang, canInternal, admin, deliveryStatus, close, on
       {tr(lang,"仅提供机会数量和内部平台登录链接。","Only the opportunity count and sign-in link are included.")}
     </div> : <>
     <div className="field-policy"><small>{tr(lang,'本次包含字段','Included fields')}</small><div>{fields.map(field=><span key={field}>✓ {field}</span>)}</div></div>
-    <div className="share-preview analysis-preview"><small>{audience==='internal'?tr(lang,"内部版预览","Internal preview"):tr(lang,"伙伴安全版预览","Partner-safe preview")}</small><strong>{isBulk?tr(lang,`${items.length} 个机会的筛选结果包`,`${items.length}-opportunity filtered package`):(lang === 'zh' ? item.title : item.titleEn)}</strong><p>{isBulk?tr(lang,`下方展示前 ${previewBriefs.length} 个项目分析，发送时会包含已选择的全部 ${items.length} 个机会。`,`Below are the first ${previewBriefs.length} project analyses; the email will include all ${items.length} selected opportunities.`):(audience === 'partner' ? safePreviewInsight(item) : previewBriefs[0]?.insight)}</p>
+    <div className="share-preview analysis-preview"><small>{audience==='internal'?tr(lang,"内部版预览","Internal preview"):tr(lang,"伙伴安全版预览","Partner-safe preview")}</small><strong>{isBulk?tr(lang,`${items.length} 个机会的筛选结果包`,`${items.length}-opportunity filtered package`):previewBriefs[0]?.title}</strong><p>{isBulk?tr(lang,`下方展示前 ${previewBriefs.length} 个项目分析，发送时会包含已选择的全部 ${items.length} 个机会。`,`Below are the first ${previewBriefs.length} project analyses; the email will include all ${items.length} selected opportunities.`):(audience === 'partner' ? safePreviewInsight(item) : previewBriefs[0]?.insight)}</p>
       <div><span>{isBulk?tr(lang,'批量机会包','Bulk opportunity pack'):`${previewBriefs[0]?.meta}`}</span><span>{audience==='internal'?tr(lang,'内部机密','Internal confidential'):tr(lang,'伙伴可见','Partner visible')}</span></div>
       <div className="preview-brief-list">{previewBriefs.map((brief,index)=><article className="preview-brief-card" key={`${brief.title}-${index}`}>
         <header><span>{isBulk ? `${index + 1}/${items.length}` : item.id}</span><h3>{brief.title}</h3><small>{brief.meta}</small></header>
@@ -1674,7 +1678,7 @@ function ShareModal({ items, lang, canInternal, admin, deliveryStatus, close, on
         {audience==="internal"&&<><div className="preview-play"><strong>{tr(lang,"项目打法","Engagement play")}</strong><p>{brief.strategy}</p></div>
         <div className="preview-risk"><strong>{tr(lang,"风险与补齐项","Risks / gaps")}</strong><p>{brief.risk}</p></div>
         </>}
-        {audience==="partner"?<p>{brief.contactDetails.procurementEntry}</p>:<div className="preview-contact">
+        {audience==="partner"?(brief.contactDetails.procurementEntry && <p>{brief.contactDetails.procurementEntry}</p>):<div className="preview-contact">
           <strong>{tr(lang,"联系人 / 采购入口","Contact / procurement entry")}</strong>
           <div className="preferred-contact-card">
             <small>{tr(lang,"首选触达方式","Preferred contact method")}</small>
@@ -2112,7 +2116,7 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
         </div>}
         {dispatchStale && (view==="dispatch" || view==="command") && <p role="alert">{tr(lang,"分发刷新失败，当前显示上次记录。","Dispatch refresh failed. Showing previous records.")}</p>}
         {view==='command'&&<CommandView controls={followUpFilters} openFollowUp={item=>openOpportunity(item,"follow-up")} lang={lang} now={now} tasks={missingSections.includes("lead-distributions")?null:leadDistributions}
-          dispatch={quickDispatch} queue={id=>{scrollTarget.current="task-queue";setDispatchTarget(id);setView("dispatch")}} items={rankedActiveOpportunities} openOpportunity={openOpportunity} quickPush={quickPush} openCountry={openCountry} collaborationActivity={collaborationActivity}/>}
+          dispatch={quickDispatch} queue={id=>{scrollTarget.current="task-queue";setDispatchTarget(id);setView("dispatch")}} items={rankedActiveOpportunities} openOpportunity={openOpportunity} quickPush={quickPush} openCountry={openCountry} collaborationActivity={collaborationActivity} showReceipts={()=>setView("partners")}/>}
         {view==='radar'&&<div className="workspace-view radar-view"><div className="view-intro compact"><div><span className="section-kicker">OPPORTUNITY RADAR</span><h1>{isPartnerUser ? tr(lang,"伙伴线索视图","Partner Lead View") : tr(lang,"机会雷达","Opportunity Radar")}</h1><p>{isPartnerUser ? tr(lang,"仅展示伙伴可见的项目公开信息、联系人、采购入口和协同方案","Shows partner-visible public project information, contacts, procurement entry and collaboration solutions only") : tr(lang,"以证据、窗口与方案匹配为核心排序","Ranked by evidence, timing and solution fit")}</p></div><div className="radar-actions">{canInternal ? <button onClick={saveView}>{tr(lang,"保存视图","Save view")}</button> : null}{canInternal && <button className="radar-export" onClick={openExport}>⇩ {tr(lang,"自定义导出","Custom export")}</button>}{canInternal ? <button className="primary" onClick={()=>setManualImportOpen(true)}>＋ {tr(lang,"手工录入机会","Manual entry")}</button> : null}</div></div>{isPartnerUser ? <div className="partner-access-notice top"><strong>{tr(lang,"伙伴访问范围已限制","Partner access is restricted")}</strong><span>{tr(lang,"你可以查看线索公开全貌和协同动作，但内部经营评分、赢单判断、竞争策略、Owner、金种子和其他伙伴信息不会展示。","You can view the partner-safe lead overview and collaboration actions; internal scores, win assessment, competitive strategy, owner, golden seed and other partner information are not shown.")}</span></div> : null}
           {canInternal && <RadarDateFilter lang={lang} today={today} count={todayCount} value={addedFilter}
             onChange={value => { setAddedFilter(value); setDetailOrigin(null); setBulkIds(new Set()); }} />}

@@ -1,3 +1,4 @@
+import { withoutMeedLinks } from "./publication";
 import { reportPeriod } from "./report-period";
 import { and, eq, gte, lt } from "drizzle-orm";
 import { leadDistributions, pushJobs } from "../db/schema";
@@ -149,7 +150,7 @@ export function buildReport(
     ];
   });
   const note = (value?: string) => (internal ? String(value ?? "").slice(0, 12000) : "");
-  return {
+  return withoutMeedLinks({
     weekStart: data.weekStart,
     weekEnd: data.weekEnd,
     totalOpportunities: active.length,
@@ -167,7 +168,7 @@ export function buildReport(
     nextSteps: note(edits?.nextSteps),
     keyRisksHelp: note(edits?.keyRisksHelp),
     topOpportunities,
-  };
+  });
 }
 
 export function weeklyReportOpportunityView(

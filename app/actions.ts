@@ -5,8 +5,11 @@ import { validateEPlus, type EPlusRecord } from "./eplus";
 import { directoryContact, dispatchContacts, type DispatchContact } from "./dispatch-contact";
 import { internalDispatchDirectory } from "./dispatch-directory";
 import { readSla } from "./follow-up";
+import { withoutMeedLinks } from "./publication";
 import { renderReport } from "./report-render";
 import { internalPartnerDirectory } from "./internal-resources";
+import { receiptOrigin } from "./receipt-url";
+import { readPartnerReceipts, type ReceiptQuery } from "./partner-receipts";
 import { partnerBrief, partnerSafeOpportunities } from "./partner-brief";
 export type { WeeklyReportSnapshot } from "./reports";
 import { env } from "cloudflare:workers";
@@ -240,10 +243,6 @@ export async function getCurrentAccountState() {
   return { authUser, profile: normalizedProfile, pending, pendingUnavailable, loadedAt: Date.now() };
 }
 
-function siteUrl() {
-  return ((env as unknown as Record<string, string | undefined>).MSSD_SITE_URL || "http://localhost:3000").trim().replace(/\/+$/, "");
-}
-
 function toPushJobView(row: StoredPushJob, catalog: Opportunity[], actorName = "Huawei MSSD"): PushJobView {
   const opportunityIds = parseJson<string[]>(row.opportunityIds, []);
   const metadata = parseJson<Record<string, unknown>>(row.metadata, {});
@@ -284,7 +283,7 @@ function toPushJobView(row: StoredPushJob, catalog: Opportunity[], actorName = "
     partnerNames: partners.map(partner => partner.name || "").filter(Boolean),
     managerNames: managers,
     recipientCount: typeof metadata.recipientCount === "number" ? metadata.recipientCount : 0,
-    confirmationUrl: row.status === "sent" && ackToken ? `${siteUrl()}/partner-ack?push=${encodeURIComponent(row.id)}&token=${encodeURIComponent(ackToken)}&lang=${lang}` : "",
+    confirmationUrl: row.status === "sent" && ackToken ? `${receiptOrigin()}/partner-ack?push=${encodeURIComponent(row.id)}&token=${encodeURIComponent(ackToken)}&lang=${lang}` : "",
     errorCode: typeof metadata.errorCode === "string" ? metadata.errorCode : "",
     providerMessage: typeof metadata.providerMessage === "string" ? metadata.providerMessage : "",
   };
@@ -525,7 +524,7 @@ export async function searchWeeklyReportOpportunities(query: string, audience: E
   return ranked(items, audience)
     .filter(item => [item.id, item.title, item.titleEn, item.country, item.city, item.industry, item.stage]
       .some(value => value.toLocaleLowerCase().includes(needle)))
-    .slice(0, 12).map(item => weeklyReportOpportunityView(item, language, audience));
+    .slice(0, 12).map(item => withoutMeedLinks(weeklyReportOpportunityView(item, language, audience)));
 }
 
 export async function saveWeeklyReportSnapshot(input: { weekStart: string; weekEnd: string; audience: "internal" | "partner"; language: "zh" | "en"; content?: WeeklyReportSnapshot }) {
@@ -548,7 +547,7 @@ export async function getWeeklyReportSnapshotById(id: string): Promise<{ snapsho
   const row = rows[0];
   if (!row) throw new Error("WEEKLY_REPORT_NOT_FOUND");
   const stored = JSON.parse(row.reportData) as WeeklyReportSnapshot;
-  const snapshot = row.audience === "internal" ? stored :
+  const snapshot = row.audience === "internal" ? withoutMeedLinks(stored) :
     buildReport(await reportData(db, row.weekStart, row.weekEnd), "partner", row.language as Language, stored, true);
   return {
     snapshot,
@@ -801,10 +800,12 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     id: auditLogs.id,
     actorName: users.name,
     actorEmail: users.email,
+    pushRecipient: pushJobs.recipient,
     action: auditLogs.action,
     createdAt: auditLogs.createdAt,
   }).from(auditLogs)
     .leftJoin(users, eq(auditLogs.actorId, users.id))
+    .leftJoin(pushJobs, and(eq(auditLogs.entityType, "push_job"), eq(auditLogs.entityId, pushJobs.id)))
     .orderBy(desc(auditLogs.createdAt))
     .limit(8);
   const labels: Record<string, { text: string; tone: CollaborationActivityView["tone"] }> = {
@@ -819,6 +820,8 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     "lead.distributed": { text: "发起机会协同分发", tone: "violet" },
     "opportunity.partner.authorize": { text: "核准机会伙伴外发", tone: "green" },
     "opportunity.partner.revoke": { text: "撤销机会伙伴外发", tone: "coral" },
+    "push.opened": { text: "打开了伙伴回执页", tone: "cyan" },
+    "push.acknowledged": { text: "已确认接收并开始跟进", tone: "green" },
     "push.sent": { text: "完成伙伴推送", tone: "cyan" },
     "push.failed": { text: "伙伴推送失败，需检查", tone: "coral" },
     "registration.submitted": { text: "提交了账号申请", tone: "violet" },
@@ -831,7 +834,8 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     const label = labels[row.action] ?? { text: row.action.replace(/[._]/g, " "), tone: "cyan" as const };
     return {
       id: row.id,
-      actor: row.actorName || row.actorEmail || "系统",
+      actor: row.action === "push.acknowledged" || row.action === "push.opened"
+        ? row.pushRecipient || "伙伴" : row.actorName || row.actorEmail || "系统",
       action: label.text,
       time: (row.createdAt instanceof Date ? row.createdAt : new Date(row.createdAt as unknown as string | number)).toISOString(),
       tone: label.tone,
@@ -1033,69 +1037,98 @@ export async function getPushJobs(catalogOverride?: Opportunity[]) {
     db.select({ id: users.id, name: users.name }).from(users),
   ]);
   const nameById = new Map(userRows.map(user => [user.id, user.name]));
-  return rows.map(row => toPushJobView(row, catalog, nameById.get(row.actorId) ?? profile.name));
+  return rows.map(row => ({
+    ...toPushJobView(row, catalog, nameById.get(row.actorId) ?? profile.name), confirmationUrl: "",
+  }));
 }
 
-export async function getPartnerPushConfirmation(input: { id: string; token: string }): Promise<PartnerPushConfirmationView> {
+export async function getPartnerReceipts(input: ReceiptQuery) {
+  const { profile } = await currentIdentity();
+  if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_"))
+    throw new Error("FORBIDDEN");
+  return readPartnerReceipts(env.DB, input);
+}
+
+type ReceiptAccess = { id: string; token: string };
+
+async function receiptAccess(input: ReceiptAccess) {
   const db = getDb();
-  const rows = await db.select().from(pushJobs).where(eq(pushJobs.id, input.id)).limit(1);
-  const row = rows[0];
-  if (!row || row.audience !== "partner") throw new Error("NOT_FOUND");
+  const [row] = await db.select().from(pushJobs).where(eq(pushJobs.id, input.id)).limit(1);
+  if (!row || row.audience !== "partner" || row.status !== "sent") throw new Error("NOT_FOUND");
   const metadata = parseJson<Record<string, unknown>>(row.metadata, {});
-  if (row.status !== "sent" || !input.token || metadata.ackToken !== input.token) throw new Error("NOT_FOUND");
-  const { items } = await activeCatalog(db);
-  const selected = partnerSelection(items, parseJson<string[]>(row.opportunityIds, []));
-  const openedAt = typeof metadata.openedAt === "string" ? metadata.openedAt : "";
-  if (!openedAt) {
-    const auth = await getChatGPTUser().catch(() => null);
-    const now = new Date();
-    const nextMetadata = {
-      ...metadata,
-      openedAt: now.toISOString(),
-      lastOpenedAt: now.toISOString(),
-      openCount: 1,
-      openedBy: auth?.email ?? row.recipient,
-    };
-    await db.update(pushJobs).set({ metadata: JSON.stringify(nextMetadata) }).where(eq(pushJobs.id, row.id));
-    await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: auth?.email ?? row.recipient, action: "push.opened", entityType: "push_job", entityId: row.id, metadata: JSON.stringify({ channel: row.channel, recipient: row.recipient }), createdAt: now });
-    Object.assign(metadata, nextMetadata);
+  if (!input.token || metadata.ackToken !== input.token) throw new Error("NOT_FOUND");
+
+  // A receipt only needs its selected projects. Do not load every project and
+  // all internal contacts on each visit. Revoked and archived selections fail closed.
+  const ids = parseJson<string[]>(row.opportunityIds, []);
+  const rows = await db.select().from(storedOpportunities).where(sql`
+    ${storedOpportunities.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
+    AND NOT EXISTS (SELECT 1 FROM opportunity_tracking t
+      WHERE t.opportunity_id=${storedOpportunities.id} AND t.status<>'tracked')`);
+  const selected = partnerSelection(rows.map(item => toClientOpportunity(item)), ids);
+  return { row, metadata, selected };
+}
+
+// Use an event ID as a conditional write guard inside the D1 transaction.
+// A late open must never replace a confirmation, and retries keep the first note.
+async function recordReceiptEvent(row: StoredPushJob, token: string, kind: "opened" | "acknowledged", note = "") {
+  const auth = await getChatGPTUser().catch(() => null);
+  const at = new Date();
+  const time = at.toISOString();
+  const actor = auth?.email || "partner-link";
+  const event = crypto.randomUUID();
+  const opened = kind === "opened";
+  const patch = opened
+    ? { openedAt: time, lastOpenedAt: time, openCount: 1, openedBy: actor }
+    : { ackStatus: "confirmed", acknowledgedAt: time, acknowledgedBy: actor, acknowledgementNote: note };
+  const [, result] = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO audit_logs (id,actor_id,action,entity_type,entity_id,metadata,created_at)
+      SELECT ?, ?, ?, 'push_job', j.id, ?, ? FROM push_jobs j
+      WHERE j.id=? AND j.audience='partner' AND j.status='sent'
+        AND json_extract(j.metadata,'$.ackToken')=?
+        AND coalesce(json_extract(j.metadata, ?),'')=''
+        AND coalesce(json_extract(j.metadata,'$.ackStatus'),'') NOT IN ('confirmed','acknowledged')
+        AND NOT EXISTS (SELECT 1 FROM json_each(j.opportunity_ids) p
+          LEFT JOIN opportunities o ON o.id=p.value LEFT JOIN opportunity_tracking t ON t.opportunity_id=p.value
+          WHERE o.id IS NULL OR o.review_status<>'verified' OR coalesce(o.source_license,'') NOT IN ('public','partner-approved')
+            OR coalesce(t.status,'tracked')<>'tracked')`)
+      .bind(event, actor, "push." + kind, JSON.stringify({ channel: row.channel }), at.getTime(), row.id,
+        token, opened ? "$.openedAt" : "$.acknowledgedAt"),
+    env.DB.prepare(`UPDATE push_jobs SET metadata=json_patch(metadata,?)
+      WHERE id=(SELECT entity_id FROM audit_logs WHERE id=?)`).bind(JSON.stringify(patch), event),
+  ]);
+  return result.meta.changes ? patch : null;
+}
+
+export async function getPartnerPushConfirmation(input: ReceiptAccess): Promise<PartnerPushConfirmationView> {
+  const { row, metadata, selected } = await receiptAccess(input);
+  if (!metadata.openedAt && !metadata.acknowledgedAt) {
+    const patch = await recordReceiptEvent(row, input.token, "opened");
+    if (patch) Object.assign(metadata, patch);
+    else Object.assign(metadata, (await receiptAccess(input)).metadata);
   }
   const lang = metadata.lang === "en" ? "en" : "zh";
   return {
-    ok: true,
-    lang,
-    id: row.id,
-    channel: row.channel,
-    createdAt: row.createdAt.toISOString(),
+    ok: true, lang, id: row.id, channel: row.channel, createdAt: row.createdAt.toISOString(),
     slaDueAt: typeof metadata.slaDueAt === "string" ? metadata.slaDueAt : "",
-    acknowledgementStatus: typeof metadata.ackStatus === "string" ? metadata.ackStatus : "pending",
+    acknowledgementStatus: metadata.acknowledgedAt || metadata.ackStatus === "acknowledged" || metadata.ackStatus === "confirmed" ? "confirmed" : "pending",
     openedAt: typeof metadata.openedAt === "string" ? metadata.openedAt : "",
-    openCount: typeof metadata.openCount === "number" ? metadata.openCount : typeof metadata.openedAt === "string" ? 1 : 0,
+    openCount: typeof metadata.openCount === "number" ? metadata.openCount : metadata.openedAt ? 1 : 0,
     acknowledgedAt: typeof metadata.acknowledgedAt === "string" ? metadata.acknowledgedAt : "",
     opportunities: selected.map(item => partnerBrief(item, lang)),
   };
 }
 
-export async function acknowledgePartnerPush(input: { id: string; token: string; note?: string }) {
-  const db = getDb();
-  const rows = await db.select().from(pushJobs).where(eq(pushJobs.id, input.id)).limit(1);
-  const row = rows[0];
-  if (!row || row.audience !== "partner") throw new Error("NOT_FOUND");
-  const metadata = parseJson<Record<string, unknown>>(row.metadata, {});
-  if (row.status !== "sent" || !input.token || metadata.ackToken !== input.token) throw new Error("NOT_FOUND");
-  const { items } = await activeCatalog(db);
-  partnerSelection(items, parseJson<string[]>(row.opportunityIds, []));
-  if (metadata.acknowledgedAt) return { ok: true as const };
-  const auth = await getChatGPTUser().catch(() => null);
-  const nextMetadata = {
-    ...metadata,
-    ackStatus: "confirmed",
-    acknowledgedAt: new Date().toISOString(),
-    acknowledgementNote: input.note?.slice(0, 500) ?? "",
-    acknowledgedBy: auth?.email ?? "partner-link",
-  };
-  await db.update(pushJobs).set({ metadata: JSON.stringify(nextMetadata) }).where(eq(pushJobs.id, row.id));
-  await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: auth?.email ?? "partner-link", action: "push.acknowledged", entityType: "push_job", entityId: row.id, metadata: JSON.stringify({ channel: row.channel, note: input.note?.slice(0, 120) ?? "" }), createdAt: new Date() });
+export async function acknowledgePartnerPush(input: ReceiptAccess & { note?: string }) {
+  const { row, metadata } = await receiptAccess(input);
+  if (!metadata.acknowledgedAt && metadata.ackStatus !== "confirmed" && metadata.ackStatus !== "acknowledged") {
+    const note = input.note?.trim().slice(0, 500) ?? "";
+    if (!await recordReceiptEvent(row, input.token, "acknowledged", note)) {
+      const current = (await receiptAccess(input)).metadata;
+      if (!current.acknowledgedAt && current.ackStatus !== "confirmed" && current.ackStatus !== "acknowledged")
+        throw new Error("RECEIPT_NOT_SAVED");
+    }
+  }
   return { ok: true as const };
 }
 
