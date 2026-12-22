@@ -3,7 +3,7 @@ import { internalResources } from "../db/schema";
 import type { Database } from "./catalog";
 import { partnerDirectory, type PartnerDirectoryEntry } from "./data";
 
-export async function internalResource(db: Database, key: "response-template" | "partner-managers") {
+export async function internalResource(db: Database, key: "response-template" | "partner-managers" | "industry-partners") {
   const [row] = await db.select().from(internalResources).where(eq(internalResources.name, key)).limit(1);
   return row?.content;
 }

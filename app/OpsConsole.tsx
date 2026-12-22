@@ -5,6 +5,8 @@ import { releaseV2, countrySourceStrategies, enrichmentFieldMatrix, enrichmentSo
 import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportunity, decideRegistration, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPendingRegistrations, getSourceScanRunCount, getSourceScanRuns, getLatestOpportunityRefreshAt, recordPush, respondLeadDistribution, saveOpportunityView, setOpportunityTracking, type CollaborationActivityView, type LeadDistributionView, type OpportunityTrackingView, type PendingRegistrationView, type PushJobView, type SourceScanRunView } from "./actions";
 import type { AppProfile } from "./AccountGate";
 import { addedRange, allDates, baghdadDate, matchesAddedDate, type AddedFilter } from "./radar-date";
+import { IndustryDirectory } from "./IndustryDirectory";
+import { matchesCountry, regionNames } from "./industry-routes";
 import { RadarDateFilter } from "./RadarDateFilter";
 import { withoutMeedLinks } from "./publication";
 import { parseEmailRecipients } from "./email-recipients";
@@ -20,7 +22,7 @@ import { FIXED_RESPONSE_TACTIC_CODE, MAX_RESPONSE_TEMPLATE_ROWS, createResponseT
 import { localText, opportunityBrief as pushOpportunityBrief } from "./localization";
 import { FollowUpPanel, DispatchQueue, actionLabel, useFollowUpFilters, type Respond } from "./FollowUpPanel";
 import { contactError, directoryContact, type DispatchContact } from "./dispatch-contact";
-import { followUpRows } from "./follow-up";
+import { dispatchedOpportunityIds, followUpRows } from "./follow-up";
 import { WeeklyReportView } from "./WeeklyReportView";
 
 const PartnerDirectoryContext = createContext(demoDirectory);
@@ -53,6 +55,7 @@ const deliveryFailureText = (lang: Lang, code?: string, providerMessage?: string
 const countryEn: Record<string, string> = { 伊拉克: "Iraq", 约旦: "Jordan", 黎巴嫩: "Lebanon" };
 const industryZh: Record<string, string> = {
   Education: "教育",
+  Transport: "交通",
   Electricity: "电力",
   "Government Sector": "政府行业",
   Healthcare: "医疗",
@@ -202,7 +205,7 @@ function partnerSafeOpportunityInsight(item: Opportunity, lang: Lang) {
 
 const priorityClass: Record<Priority, string> = { P0: "p0", P1: "p1", P2: "p2", WATCH: "watch" };
 const priorityRank: Record<Priority, number> = { P0: 0, P1: 1, P2: 2, WATCH: 3 };
-const industryTagOptions = ["Education","Electricity","Government Sector","Healthcare","Machinery & Electronic","Oil & Gas","Railway","Retail & Wholesale","Road","Water Transport"];
+const industryTagOptions = ["Education","Electricity","Government Sector","Healthcare","Machinery & Electronic","Oil & Gas","Railway","Retail & Wholesale","Road","Water Transport","Transport"];
 const mtlContentTypeLabel: Record<MarketingContentType, { zh: string; en: string }> = {
   opportunity: { zh: "机会包", en: "Opportunity package" },
   meeting_minutes: { zh: "活动/拜访纪要", en: "Meeting minutes" },
@@ -226,13 +229,14 @@ function mtlIndustryLabel(lang: Lang, value: string) {
 }
 
 function standardDispatchIndustry(item: Opportunity) {
+  if (/^(交通|交通行业|transport|transportation)$/i.test(item.industry.trim())) return "Transport";
   const text = `${item.industry} ${item.title} ${item.titleEn}`;
   if (/教育|学校|大学|education|school|university/i.test(text)) return "Education";
   if (/电力|电网|新能源|光伏|储能|electric|power|solar|substation|bess/i.test(text)) return "Electricity";
   if (/医疗|医院|卫生|health|hospital|medical/i.test(text)) return "Healthcare";
   if (/油气|石油|天然气|炼化|油库|oil|gas|refinery|petroleum|hydrogenation/i.test(text)) return "Oil & Gas";
   if (/铁路|轨交|metro|rail/i.test(text)) return "Railway";
-  if (/港口|航运|水运|port|harbour|harbor|marine|water transport/i.test(text)) return "Water Transport";
+  if (/港口|航运|水运|\bport\b|harbour|harbor|marine|water transport/i.test(text)) return "Water Transport";
   if (/交通|道路|公路|road|traffic|highway|ring road/i.test(text)) return "Road";
   if (/商业|零售|批发|retail|wholesale|commercial|business/i.test(text)) return "Retail & Wholesale";
   if (/工业|制造|机械|电子|运营商|通信|ICT|ISP|Ogero|Alfa|Touch|software|machinery|electronic|telecom|carrier/i.test(text)) return "Machinery & Electronic";
@@ -242,6 +246,7 @@ function standardDispatchIndustry(item: Opportunity) {
 
 function normalizedIndustryKey(value: string) {
   const normalized = value.trim().toLowerCase();
+  if (/^(交通|交通行业|transport|transportation)$/.test(normalized)) return "Transport";
   if (/油气|石油|天然气|oil\s*(?:&|and)\s*gas|petroleum|refinery/.test(normalized)) return "Oil & Gas";
   if (/交通|道路|公路|road|traffic|highway/.test(normalized)) return "Road";
   if (/铁路|轨交|railway|metro|\brail\b/.test(normalized)) return "Railway";
@@ -336,7 +341,7 @@ function contactStatus(item: Opportunity, lang: Lang) {
   return { className: "missing", label: tr(lang, "联系人待补齐", "Contact missing"), note: tr(lang, "源站未披露联系方式，需要伙伴或官方公告补齐", "No contact disclosed; complete via partner or official notice") };
 }
 
-type TrackingFilter = OpportunityTrackingView["status"] | "all";
+type TrackingFilter = OpportunityTrackingView["status"] | "dispatched" | "all";
 
 function isTracked(row?: OpportunityTrackingView) {
   return !row || row.status === "tracked";
@@ -348,9 +353,9 @@ function EPlusOutcomeTag({ outcome = "pending", lang }: { outcome?: EPlusOutcome
   </span>;
 }
 
-function OpportunityList({ today, items, activeId, selectedIds, lang, canInternal, onSelect, onPush, onToggle, tracking, onEPlus }: {
+function OpportunityList({ today, items, activeId, selectedIds, lang, canInternal, onSelect, dispatched, onToggle, tracking, onEPlus }: {
   today: string; tracking: Map<string, OpportunityTrackingView>; onEPlus: (item: Opportunity) => void;
-  items: Opportunity[]; activeId: string; selectedIds: Set<string>; lang: Lang; canInternal: boolean; onSelect: (item: Opportunity) => void; onPush: (item: Opportunity) => void; onToggle: (item: Opportunity) => void }) {
+  items: Opportunity[]; activeId: string; selectedIds: Set<string>; lang: Lang; canInternal: boolean; onSelect: (item: Opportunity) => void; dispatched: ReadonlySet<string>; onToggle: (item: Opportunity) => void }) {
   return (
     <div className="opportunity-list">
       {items.map((item) => {
@@ -366,6 +371,9 @@ function OpportunityList({ today, items, activeId, selectedIds, lang, canInterna
               {canInternal && item.addedOn && <time dateTime={item.addedOn} className={item.addedOn === today ? "added-today" : ""}>
                 {item.addedOn === today ? tr(lang,"今日新增","Added today") : tr(lang,"入库","Added")} · {item.addedOn}
               </time>}
+              {canInternal && dispatched.has(item.id) && <span className="dispatched-tag">
+                {tr(lang,"已分发待跟进","Dispatched · follow-up due")}
+              </span>}
               {canInternal && converted && <span className="eplus-badge">ePlus · {row.eplus?.code} · {row.eplus?.name}</span>}
               {row?.status === "archived" && <span>{tr(lang,"已归档","Archived")}</span>}
             </span>
@@ -376,7 +384,6 @@ function OpportunityList({ today, items, activeId, selectedIds, lang, canInterna
             <span className="mini-score">{canInternal ? item.score : "SAFE"}</span>
           </button>
           {canInternal && row?.status !== "archived" && <div className="radar-row-tools">
-            {isTracked(row) && <button className="quick-push" onClick={() => onPush(item)} title={tr(lang,"打开伙伴安全推送预览","Open partner-safe push preview")}><span>↗</span>{tr(lang,"一键推送","1-click push")}</button>}
             {converted && <EPlusOutcomeTag outcome={row.eplus?.outcome} lang={lang}/>}
             <button className="eplus-action" onClick={() => onEPlus(item)}
               title={converted ? tr(lang,"查看或编辑 ePlus 归档","View or edit ePlus record") : tr(lang,"线索转机会点（ePlus）","Convert lead to opportunity (ePlus)")}>
@@ -1232,7 +1239,7 @@ function LeadDispatchModal({
   const fields = [
     ["name", zh ? "姓名" : "Name", "text", 80],
     ["email", zh ? "邮箱" : "Email", "email", 254],
-    ["company", zh ? "公司 / 组织" : "Company / organization", "text", 120],
+    ["company", zh ? "伙伴 / 组织" : "Partner / organization", "text", 120],
     ["phone", zh ? "电话" : "Phone", "tel", 40],
   ] as const;
   const errors = {
@@ -1338,7 +1345,10 @@ function LeadDispatchModal({
             {matchedOwners.map((owner) => {
               const selected = !excluded.has(owner.id);
               const draft = drafts.get(owner.id)!;
-              const previous = history.find((row) => row.contact?.ownerId === owner.id)?.contact;
+              const routes = owner.routes?.filter(route => items.every(item => matchesCountry(route, item.country))) ?? [];
+              const previous = history.find((row) => row.contact?.ownerId === owner.id &&
+                (!owner.routes?.length || routes.some(route => route.email.toLowerCase() === row.contact?.email.toLowerCase() &&
+                  route.partners.includes(row.contact.company))))?.contact;
               const error = attempted && selected ? contactError(draft) : null;
               return (
                 <section className="dispatch-person" key={owner.id}>
@@ -1366,6 +1376,16 @@ function LeadDispatchModal({
                       </button>
                     )}
                   </div>
+                  {selected && routes.length > 0 && <div className="directory-choices">
+                    <span>{zh ? "选择伙伴，填入内部负责人" : "Choose a partner to fill in the internal owner"}</span>
+                    {routes.flatMap(route => route.partners.map(partner => (
+                      <button type="button" key={JSON.stringify([route.region, partner])}
+                        aria-pressed={draft.email === route.email && draft.company === partner}
+                        onClick={() => edit({ ownerId: owner.id, name: route.name, email: route.email, company: partner, phone: "" })}>
+                        {zh ? regionNames[route.region] : route.region} · {partner}
+                      </button>
+                    )))}
+                  </div>}
                   {selected && (
                     <div className="dispatch-fields">
                       {fields.map(([key, label, type, limit]) => {
@@ -1425,14 +1445,14 @@ function LeadDispatchModal({
   );
 }
 
-function DispatchView({ owners, lang, queue, now, target, back, clear, onRespond }: { owners: IndustryDispatchOwner[]; lang: Lang; queue: LeadDistributionView[]; now:number; target:string; back:()=>void; clear:()=>void; onRespond: Respond }) {
+function DispatchView({ owners, admin, onImported, lang, queue, now, target, back, clear, onRespond }: { admin: boolean; onImported: (owners: IndustryDispatchOwner[]) => void; owners: IndustryDispatchOwner[]; lang: Lang; queue: LeadDistributionView[]; now:number; target:string; back:()=>void; clear:()=>void; onRespond: Respond }) {
   const pending = queue.filter(row => row.status === "pending");
   const confirmed = queue.filter(row => row.status === "confirmed");
   const returned = queue.filter(row => row.status === "returned");
   return <div className="workspace-view dispatch-view">
     <div className="view-intro compact"><div><span className="section-kicker">LEAD DISPATCH ROUTER</span><h1>{tr(lang,"线索分发与确认","Lead dispatch & confirmation")}</h1><p>{tr(lang,"按行业标签匹配解决方案经理，确认分发后由经理接收或退回线索。","Industry tags match each lead to a solution manager for acceptance or return.")}</p></div><div className="dispatch-kpis"><div><strong>{pending.length}</strong><span>{tr(lang,"待确认","Pending")}</span></div><div><strong>{confirmed.length}</strong><span>{tr(lang,"已确认","Confirmed")}</span></div><div><strong>{returned.length}</strong><span>{tr(lang,"已退回","Returned")}</span></div></div></div>
     <DispatchQueue key={target} back={back} tasks={queue} lang={lang} target={target} clear={clear} now={now} respond={onRespond}/>
-    <section className="panel dispatch-directory-panel"><div className="panel-head"><div><span className="section-kicker">OWNER DIRECTORY</span><h2>{tr(lang,"行业责任人目录","Industry owner directory")}</h2><span>{tr(lang,"每个行业对应一位解决方案经理。","Each industry has one solution manager.")}</span></div><em className="status active">{owners.length} {tr(lang,"位经理","managers")}</em></div><div className="dispatch-directory-grid">{owners.map(owner=><div key={owner.id}><span>{localTerm(lang,owner.industry)}</span><strong>{owner.name}</strong><small>{owner.roleLabel}</small><p>{owner.coverage}</p><em>{owner.email || tr(lang,"邮箱待配置","Email not configured")}</em></div>)}</div></section>
+    <IndustryDirectory owners={owners} zh={lang === "zh"} admin={admin} onImported={onImported} industryLabel={industry => localTerm(lang, industry)}/>
   </div>;
 }
 
@@ -1766,8 +1786,9 @@ const sectionLabels: Record<string, [string, string]> = {
   approvals: ["待审批账号","Pending accounts"],
 };
 
-export function OpsConsole({ dispatchOwners, initialNow, missingSections, directory, initialProfile, initialPending, initialManualOpportunities, initialLeadDistributions, initialSourceScanRuns, initialSourceScanRunCount, initialPushJobs, initialCollaborationActivity, initialOpportunityTracking, latestOpportunityRefreshAt, deliveryStatus }: { dispatchOwners: IndustryDispatchOwner[]; initialNow: number; missingSections: string[]; directory: PartnerDirectoryEntry[]; initialProfile: AppProfile; initialPending: PendingRegistrationView[]; initialManualOpportunities: Opportunity[]; initialLeadDistributions: LeadDistributionView[]; initialSourceScanRuns: SourceScanRunView[]; initialSourceScanRunCount: number; initialPushJobs: PushJobView[]; initialCollaborationActivity: CollaborationActivityView[]; initialOpportunityTracking: OpportunityTrackingView[]; latestOpportunityRefreshAt: string | null; deliveryStatus: DeliveryStatus }) {
+export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, missingSections, directory, initialProfile, initialPending, initialManualOpportunities, initialLeadDistributions, initialSourceScanRuns, initialSourceScanRunCount, initialPushJobs, initialCollaborationActivity, initialOpportunityTracking, latestOpportunityRefreshAt, deliveryStatus }: { dispatchOwners: IndustryDispatchOwner[]; initialNow: number; missingSections: string[]; directory: PartnerDirectoryEntry[]; initialProfile: AppProfile; initialPending: PendingRegistrationView[]; initialManualOpportunities: Opportunity[]; initialLeadDistributions: LeadDistributionView[]; initialSourceScanRuns: SourceScanRunView[]; initialSourceScanRunCount: number; initialPushJobs: PushJobView[]; initialCollaborationActivity: CollaborationActivityView[]; initialOpportunityTracking: OpportunityTrackingView[]; latestOpportunityRefreshAt: string | null; deliveryStatus: DeliveryStatus }) {
   const profile = initialProfile;
+  const [dispatchOwners, setDispatchOwners] = useState(initialDispatchOwners);
   const [pendingAccounts, setPendingAccounts] = useState<PendingRegistrationView[]>(initialPending);
   const [collaborationActivity, setCollaborationActivity] = useState<CollaborationActivityView[]>(initialCollaborationActivity);
   const [refreshingApprovals, setRefreshingApprovals] = useState(false);
@@ -1787,12 +1808,15 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
   const [addedFilter, setAddedFilter] = useState<AddedFilter>(allDates);
   const today = baghdadDate(now);
   const [trackingFilter, setTrackingFilter] = useState<TrackingFilter>("tracked");
-  const [eplusItem, setEPlusItem] = useState<Opportunity | null>(null);
+  const [eplusQueue, setEPlusQueue] = useState<Opportunity[]>([]);
+  const eplusItem = eplusQueue[0];
+  const openEPlus = (item: Opportunity) => setEPlusQueue([item]);
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [archiveReason, setArchiveReason] = useState("");
   const [trackingSaving, setTrackingSaving] = useState(false);
   const allOpportunities = useMemo(() => manualOpportunities, [manualOpportunities]);
   const trackingById = useMemo(() => new Map(opportunityTrackingRows.map(row => [row.opportunityId, row])), [opportunityTrackingRows]);
+  const dispatched = useMemo(() => dispatchedOpportunityIds(leadDistributions, trackingById), [leadDistributions, trackingById]);
   const activeOpportunities = useMemo(() => allOpportunities.filter(item => isTracked(trackingById.get(item.id))), [allOpportunities, trackingById]);
   const rankedActiveOpportunities = useMemo(() => [...activeOpportunities].sort((a, b) => b.score - a.score || priorityRank[a.priority] - priorityRank[b.priority]), [activeOpportunities]);
   const [lang, setLang] = useState<Lang>('zh');
@@ -1810,7 +1834,7 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
     return () => { window.cancelAnimationFrame(tick); window.clearInterval(timer); };
   }, [view]);
   useEffect(() => {
-    if ((view !== "command" && view !== "dispatch") || missingSections.includes("lead-distributions")) return;
+    if ((view !== "command" && view !== "dispatch" && view !== "radar") || missingSections.includes("lead-distributions")) return;
     let active = true;
     let busy = false;
     const timer = window.setInterval(() => {
@@ -1888,11 +1912,12 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
   }, [profile?.identityType, profile?.status, detailOpen, eplusItem, trackingSaving]);
 
   const showToast = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2800); };
-  const { radarMatches, todayCount, eplusCount } = useMemo(() => {
+  const { radarMatches, todayCount, eplusCount, dispatchedCount } = useMemo(() => {
     const query = search.trim().toLowerCase();
     const range = addedRange(addedFilter, today);
     let todayCount = 0;
     let eplusCount = 0;
+    let dispatchedCount = 0;
     const radarMatches = allOpportunities.filter(item => {
       const row = trackingById.get(item.id);
       const status = row?.status ?? "tracked";
@@ -1902,14 +1927,16 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
       if (query && ![item.title, item.titleEn, item.industry, row?.eplus?.code, row?.eplus?.name]
         .some(text => text?.toLowerCase().includes(query))) return false;
       const dateMatches = matchesAddedDate(item.addedOn, range);
-      const statusMatches = trackingFilter === "all" || status === trackingFilter;
+      const sent = dispatched.has(item.id);
+      const statusMatches = trackingFilter === "dispatched" ? sent : trackingFilter === "all" || status === trackingFilter;
       // Count what each shortcut would show, keeping the other filters in place.
       if (dateMatches && status === "eplus") eplusCount++;
+      if (dateMatches && sent) dispatchedCount++;
       if (statusMatches && item.addedOn === today) todayCount++;
       return dateMatches && statusMatches;
     });
-    return { radarMatches, todayCount, eplusCount };
-  }, [allOpportunities, trackingById, trackingFilter, country, priority, industry, search, addedFilter, today]);
+    return { radarMatches, todayCount, eplusCount, dispatchedCount };
+  }, [allOpportunities, trackingById, dispatched, trackingFilter, country, priority, industry, search, addedFilter, today]);
   const filtered = useMemo(() => {
     const rows = [...radarMatches];
     const addressableNumber = (value: string) => {
@@ -1949,7 +1976,8 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
     setOpportunityTrackingRows(current => [row, ...current.filter(saved => saved.opportunityId !== row.opportunityId)]);
     setBulkIds(current => { const next = new Set(current); next.delete(row.opportunityId); return next; });
     if (!editing && selected.id === row.opportunityId) setDetailOrigin(null);
-    setEPlusItem(null);
+    setEPlusQueue(current => current.slice(1));
+    if (eplusQueue.length > 1) return;
     showToast(editing ? tr(lang,"已更新 ePlus 归档","ePlus record updated") :
       tr(lang,"已转机会点，可在「ePlus 归档」查看","Converted. View in the ePlus archive."));
   };
@@ -1983,8 +2011,9 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
   const toggleBulk = (item: Opportunity) => { const next = new Set(bulkIds); if(next.has(item.id)){next.delete(item.id);}else{next.add(item.id);} setBulkIds(next); };
   const allFilteredSelected = filtered.length > 0 && filtered.every(item => bulkIds.has(item.id));
   const toggleFiltered = () => { const next = new Set(bulkIds); filtered.forEach(item => allFilteredSelected ? next.delete(item.id) : next.add(item.id)); setBulkIds(next); };
-  const openBulkPush = () => { const items = activeOpportunities.filter(item => bulkIds.has(item.id)); if(!items.length){showToast(tr(lang,'请先选择跟踪中的机会','Select tracked opportunities first'));return;} setShareItems(items); setShareOpen(true); };
-  const trackedSelection = [...bulkIds].filter(id => isTracked(trackingById.get(id)));
+  const selectedTracked = filtered.filter(item => bulkIds.has(item.id) && isTracked(trackingById.get(item.id)));
+  const openBulkPush = () => { const items = selectedTracked; if(!items.length){showToast(tr(lang,'请先选择跟踪中的机会','Select tracked opportunities first'));return;} setShareItems(items); setShareOpen(true); };
+  const trackedSelection = selectedTracked.map(item => item.id);
   const openArchiveModal = () => { if (!trackedSelection.length) { showToast(tr(lang,"请先勾选要退出跟踪的机会点","Select opportunities to stop tracking first")); return; } setArchiveReason(""); setArchiveModalOpen(true); };
   const submitTrackingChange = async (status: "tracked" | "archived", ids: string[], reason = "") => {
     setTrackingSaving(true);
@@ -2035,7 +2064,7 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
       showToast(tr(lang,"邮件发送失败或当前角色无权限","Email delivery failed or current role lacks permission"));
     }
   };
-  const openBulkDispatch = () => { const items = activeOpportunities.filter(item => bulkIds.has(item.id)); if(!items.length){showToast(tr(lang,'请先选择跟踪中的机会','Select tracked opportunities first'));return;} setDispatchItems(items); setDispatchOpen(true); };
+  const openBulkDispatch = () => { const items = selectedTracked; if(!items.length){showToast(tr(lang,'请先选择跟踪中的机会','Select tracked opportunities first'));return;} setDispatchItems(items); setDispatchOpen(true); };
   const openExport = () => { const items=bulkIds.size?allOpportunities.filter(item=>bulkIds.has(item.id)):filtered; setExportItems(items); setExportOpen(true); };
   const acceptManualOpportunity = (item: Opportunity) => { setManualOpportunities(current=>[item,...current.filter(existing=>existing.id!==item.id)]); setSelected(item); setCountry('全部国家'); setPriority('全部优先级'); setIndustry('全部行业'); setSearch(''); setAddedFilter(allDates); changeTrackingFilter('tracked'); setView('radar'); setDetailOrigin("radar"); };
   const saveView = async () => { try { await saveOpportunityView({ name: `${country}-${industry}-${priority}`, filters: { country, industry, priority, search, trackingFilter, ...addedFilter } }); showToast(tr(lang,'当前筛选视图已保存','Current filtered view saved')); } catch { showToast(tr(lang,'保存失败：请确认账户已获批','Save failed: confirm account approval')); } };
@@ -2113,20 +2142,50 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
           </span>
           <button type="button" onClick={() => window.location.reload()}>{tr(lang,"重新加载","Reload")}</button>
         </div>}
-        {dispatchStale && (view==="dispatch" || view==="command") && <p role="alert">{tr(lang,"分发刷新失败，当前显示上次记录。","Dispatch refresh failed. Showing previous records.")}</p>}
+        {dispatchStale && (view==="dispatch" || view==="command" || view==="radar") && <p role="alert">{tr(lang,"分发刷新失败，当前显示上次记录。","Dispatch refresh failed. Showing previous records.")}</p>}
         {view==='command'&&<CommandView controls={followUpFilters} openFollowUp={item=>openOpportunity(item,"follow-up")} lang={lang} now={now} tasks={missingSections.includes("lead-distributions")?null:leadDistributions}
           dispatch={quickDispatch} queue={id=>{scrollTarget.current="task-queue";setDispatchTarget(id);setView("dispatch")}} items={rankedActiveOpportunities} openOpportunity={openOpportunity} quickPush={quickPush} openCountry={openCountry} collaborationActivity={collaborationActivity} showReceipts={()=>setView("partners")}/>}
         {view==='radar'&&<div className="workspace-view radar-view"><div className="view-intro compact"><div><span className="section-kicker">OPPORTUNITY RADAR</span><h1>{isPartnerUser ? tr(lang,"伙伴线索视图","Partner Lead View") : tr(lang,"机会雷达","Opportunity Radar")}</h1><p>{isPartnerUser ? tr(lang,"仅展示伙伴可见的项目公开信息、联系人、采购入口和协同方案","Shows partner-visible public project information, contacts, procurement entry and collaboration solutions only") : tr(lang,"以证据、窗口与方案匹配为核心排序","Ranked by evidence, timing and solution fit")}</p></div><div className="radar-actions">{canInternal ? <button onClick={saveView}>{tr(lang,"保存视图","Save view")}</button> : null}{canInternal && <button className="radar-export" onClick={openExport}>⇩ {tr(lang,"自定义导出","Custom export")}</button>}{canInternal ? <button className="primary" onClick={()=>setManualImportOpen(true)}>＋ {tr(lang,"手工录入机会","Manual entry")}</button> : null}</div></div>{isPartnerUser ? <div className="partner-access-notice top"><strong>{tr(lang,"伙伴访问范围已限制","Partner access is restricted")}</strong><span>{tr(lang,"你可以查看线索公开全貌和协同动作，但内部经营评分、赢单判断、竞争策略、Owner、金种子和其他伙伴信息不会展示。","You can view the partner-safe lead overview and collaboration actions; internal scores, win assessment, competitive strategy, owner, golden seed and other partner information are not shown.")}</span></div> : null}
           {canInternal && <RadarDateFilter lang={lang} today={today} count={todayCount} value={addedFilter}
             onChange={value => { setAddedFilter(value); setDetailOrigin(null); setBulkIds(new Set()); }} />}
-          <div className="filter-bar"><div className="inline-search"><span>⌕</span><input aria-label={tr(lang,"搜索项目、ePlus 编码或责任人","Search by project, ePlus code or owner")} placeholder={tr(lang,"项目、ePlus 编码或责任人","Project, code or owner")} value={search} onChange={e=>setSearch(e.target.value)}/></div><select value={country} onChange={e=>setCountry(e.target.value)}><option value="全部国家">{tr(lang,"全部国家","All countries")}</option><option value="伊拉克">{localTerm(lang,"伊拉克")}</option><option value="约旦">{localTerm(lang,"约旦")}</option><option value="黎巴嫩">{localTerm(lang,"黎巴嫩")}</option></select>{canInternal ? <select value={priority} onChange={e=>setPriority(e.target.value)}><option value="全部优先级">{tr(lang,"全部优先级","All priorities")}</option><option>P0</option><option>P1</option><option>P2</option><option>WATCH</option></select> : null}<select value={industry} onChange={e=>setIndustry(e.target.value)}><option value="全部行业">{tr(lang,"全部行业","All industries")}</option>{Array.from(new Set(allOpportunities.map(x=>x.industry))).map(x=><option key={x} value={x}>{localTerm(lang,x)}</option>)}</select>{canInternal ? <select className="radar-sort-select" aria-label={tr(lang,"机会排序","Opportunity sort")} value={radarSort} onChange={e=>setRadarSort(e.target.value as typeof radarSort)}><option value="default">{tr(lang,"默认排序","Default sort")}</option><option value="addressable_desc">{tr(lang,"可服务空间：高→低","Addressable: high to low")}</option><option value="addressable_asc">{tr(lang,"可服务空间：低→高","Addressable: low to high")}</option><option value="window_asc">{tr(lang,"时间窗口：由近到远","Window: nearest first")}</option><option value="window_desc">{tr(lang,"时间窗口：由远到近","Window: furthest first")}</option><option value="score_desc">{tr(lang,"评分：高→低","Score: high to low")}</option><option value="score_asc">{tr(lang,"评分：低→高","Score: low to high")}</option></select> : null}{canInternal ? <select aria-label={tr(lang,"跟踪状态","Tracking status")} value={trackingFilter} onChange={e=>changeTrackingFilter(e.target.value as TrackingFilter)}><option value="tracked">{tr(lang,"跟踪中","Tracked")}</option><option value="archived">{tr(lang,"已归档","Archived")}</option><option value="eplus">{tr(lang,"线索转机会点（ePlus）","Converted (ePlus)")}</option><option value="all">{tr(lang,"全部状态","All statuses")}</option></select> : null}{canInternal && <button className="eplus-filter" aria-pressed={trackingFilter === "eplus"}
+          <div className="filter-bar"><div className="inline-search"><span>⌕</span><input aria-label={tr(lang,"搜索项目、ePlus 编码或责任人","Search by project, ePlus code or owner")} placeholder={tr(lang,"项目、ePlus 编码或责任人","Project, code or owner")} value={search} onChange={e=>setSearch(e.target.value)}/></div><select value={country} onChange={e=>setCountry(e.target.value)}><option value="全部国家">{tr(lang,"全部国家","All countries")}</option><option value="伊拉克">{localTerm(lang,"伊拉克")}</option><option value="约旦">{localTerm(lang,"约旦")}</option><option value="黎巴嫩">{localTerm(lang,"黎巴嫩")}</option></select>{canInternal ? <select value={priority} onChange={e=>setPriority(e.target.value)}><option value="全部优先级">{tr(lang,"全部优先级","All priorities")}</option><option>P0</option><option>P1</option><option>P2</option><option>WATCH</option></select> : null}<select value={industry} onChange={e=>setIndustry(e.target.value)}><option value="全部行业">{tr(lang,"全部行业","All industries")}</option>{Array.from(new Set(allOpportunities.map(x=>x.industry))).map(x=><option key={x} value={x}>{localTerm(lang,x)}</option>)}</select>{canInternal ? <select className="radar-sort-select" aria-label={tr(lang,"机会排序","Opportunity sort")} value={radarSort} onChange={e=>setRadarSort(e.target.value as typeof radarSort)}><option value="default">{tr(lang,"默认排序","Default sort")}</option><option value="addressable_desc">{tr(lang,"可服务空间：高→低","Addressable: high to low")}</option><option value="addressable_asc">{tr(lang,"可服务空间：低→高","Addressable: low to high")}</option><option value="window_asc">{tr(lang,"时间窗口：由近到远","Window: nearest first")}</option><option value="window_desc">{tr(lang,"时间窗口：由远到近","Window: furthest first")}</option><option value="score_desc">{tr(lang,"评分：高→低","Score: high to low")}</option><option value="score_asc">{tr(lang,"评分：低→高","Score: low to high")}</option></select> : null}{canInternal ? <select aria-label={tr(lang,"跟踪状态","Tracking status")} value={trackingFilter} onChange={e=>changeTrackingFilter(e.target.value as TrackingFilter)}><option value="tracked">{tr(lang,"跟踪中","Tracked")}</option>
+          <option value="dispatched">{tr(lang,"已分发待跟进","Dispatched · follow-up due")}</option><option value="archived">{tr(lang,"已归档","Archived")}</option><option value="eplus">{tr(lang,"线索转机会点（ePlus）","Converted (ePlus)")}</option><option value="all">{tr(lang,"全部状态","All statuses")}</option></select> : null}{canInternal && <button className="dispatch-filter" aria-pressed={trackingFilter === "dispatched"}
+            onClick={() => changeTrackingFilter(trackingFilter === "dispatched" ? "tracked" : "dispatched")}>
+            {tr(lang,"已分发待跟进","Dispatched · follow-up due")} · {missingSections.includes("lead-distributions") ? "–" : dispatchedCount}
+          </button>}
+          {canInternal && <button className="eplus-filter" aria-pressed={trackingFilter === "eplus"}
           onClick={() => changeTrackingFilter(trackingFilter === "eplus" ? "tracked" : "eplus")}>
           {tr(lang,"ePlus 归档","ePlus archive")} · {eplusCount}
-        </button>}<button onClick={()=>showToast(tr(lang,'采购窗口筛选需导入完整里程碑后启用','Procurement window filter needs complete milestone data'))}>{tr(lang,"采购窗口","Procurement window")} ▾</button><span className="result-count">{filtered.length} {tr(lang,"个机会","opportunities")}</span>{canInternal ? <button className={`select-filtered ${allFilteredSelected?'active':''}`} onClick={toggleFiltered}>✓ {allFilteredSelected?tr(lang,"取消筛选结果","Clear filtered"):tr(lang,"选择筛选结果","Select filtered")}</button> : null}{canInternal && (trackingFilter === "tracked" || trackingFilter === "all") && <><button className="bulk-archive" disabled={!trackedSelection.length || trackingSaving} onClick={openArchiveModal}>⊖ {tr(lang,"退出跟踪","Stop tracking")} {trackedSelection.length?`(${trackedSelection.length})`:''}</button> <button className="bulk-dispatch" disabled={!trackedSelection.length} onClick={openBulkDispatch}>⇄ {tr(lang,"批量分发","Bulk dispatch")} {trackedSelection.length?`(${trackedSelection.length})`:''}</button> <button className="bulk-push" disabled={!trackedSelection.length} onClick={openBulkPush}>↗ {tr(lang,"批量推送","Bulk push")} {trackedSelection.length?`(${trackedSelection.length})`:''}</button></>}</div>{trackingFilter === "archived" && canInternal ? <section className="panel archive-records"><div className="panel-head"><div><span className="section-kicker">ARCHIVE &amp; AUDIT</span><h2>{tr(lang,"已归档机会点","Archived opportunities")}</h2><span>{tr(lang,"归档不会删除原始机会资料；退出跟踪和恢复操作均保留在审计日志中。","Archiving preserves source opportunity data; archive and restore actions are retained in the audit log.")}</span></div><em className="status">{filtered.length} {tr(lang,"条归档","archived")}</em></div>{filtered.length ? filtered.map(item=>{const record=trackingById.get(item.id);return <article className="archive-record" key={item.id}><div className="archive-record-main"><strong>{lang==="zh"?item.title:item.titleEn}</strong><small>{item.id} · {localTerm(lang,item.country)} · {localTerm(lang,item.industry)}</small>{item.addedOn && <time dateTime={item.addedOn}>{tr(lang,"入库","Added")} · {item.addedOn}</time>}<p>{record?.reason || tr(lang,"未记录理由","No reason recorded")}</p><span>{tr(lang,"操作人","By")}：{record?.updatedBy || "—"} · {record?.updatedAt ? new Date(record.updatedAt).toLocaleString(lang==="zh"?"zh-CN":"en-GB") : "—"}</span></div><button disabled={trackingSaving} onClick={()=>void submitTrackingChange("tracked",[item.id])}>{tr(lang,"恢复跟踪","Restore tracking")}</button></article>}) : <div className="dispatch-empty-state">{tr(lang,"暂无归档机会点","No archived opportunities")}</div>}</section> : null}<div className="radar-layout" style={{display:trackingFilter === "archived" && canInternal ? "none" : undefined}}><section className="panel radar-list-panel"><div className="list-labels"><span>{canInternal ? tr(lang,"优先级 / 项目","Priority / project") : tr(lang,"共享 / 项目","Shared / project")}</span><span>{canInternal ? tr(lang,"可服务空间","Addressable") : tr(lang,"项目金额","Project value")}</span><span>{tr(lang,"时间窗口","Window")}</span><span>{canInternal ? tr(lang,"评分","Score") : tr(lang,"范围","Scope")}</span></div>{!filtered.length && <div className="dispatch-empty-state" role="status">{trackingFilter === "eplus" ? tr(lang,"当前筛选条件下没有 ePlus 归档。","No matching ePlus records.") : tr(lang,"当前筛选条件下没有机会点。","No matching opportunities.")}</div>}
-          <OpportunityList today={today} tracking={trackingById} onEPlus={setEPlusItem} items={filtered} activeId={selected.id} selectedIds={bulkIds} lang={lang} canInternal={canInternal} onSelect={item=>{setSelected(item);setDetailOrigin("radar")}} onPush={quickPush} onToggle={toggleBulk}/></section>{detailOpen&&<DetailPanel tracking={trackingById.get(selected.id)} onEPlus={()=>setEPlusItem(selected)} key={selected.id} item={{...selected,golden:goldenIds.has(selected.id)}} lang={lang} canInternal={canInternal} onShare={()=>quickPush(selected)} onDispatch={()=>quickDispatch(selected)} onGolden={toggleGolden} onClose={closeDetail} onAnalyze={runOpportunityAIAnalysis}/>}</div></div>}
+        </button>}<button onClick={()=>showToast(tr(lang,'采购窗口筛选需导入完整里程碑后启用','Procurement window filter needs complete milestone data'))}>{tr(lang,"采购窗口","Procurement window")} ▾</button>
+          </div>
+          <div className="filter-bar radar-bulk-bar">
+            <span className="result-count">{filtered.length} {tr(lang,"个机会","opportunities")}</span>
+            {canInternal && trackingFilter !== "archived" && <button className={`select-filtered ${allFilteredSelected?'active':''}`}
+              disabled={!filtered.length} onClick={toggleFiltered}>
+              ✓ {allFilteredSelected ? tr(lang,"取消筛选结果","Clear filtered") : tr(lang,"选择筛选结果","Select filtered")}
+            </button>}
+            {canInternal && trackingFilter !== "archived" && trackingFilter !== "eplus" && <>
+              <span className="selection-size" role="status">{tr(lang,`已选 ${trackedSelection.length} 个跟踪项目`,`${trackedSelection.length} tracked selected`)}</span>
+              <button className="bulk-archive" disabled={!trackedSelection.length || trackingSaving} onClick={openArchiveModal}>
+                {tr(lang,"归档并退出跟踪","Archive")}
+              </button>
+              <button className="bulk-eplus" disabled={!trackedSelection.length} onClick={() => setEPlusQueue(selectedTracked)}>
+                {tr(lang,"转 ePlus","Convert to ePlus")}
+              </button>
+              <button className="bulk-dispatch" disabled={!trackedSelection.length} onClick={openBulkDispatch}>
+                {tr(lang,"批量分发","Bulk dispatch")}
+              </button>
+              <button className="bulk-push" disabled={!trackedSelection.length} onClick={openBulkPush}>
+                {tr(lang,"推送给内部或伙伴","Send internally or to partners")}
+              </button>
+            </>}
+          </div>
+          {trackingFilter === "archived" && canInternal ? <section className="panel archive-records"><div className="panel-head"><div><span className="section-kicker">ARCHIVE &amp; AUDIT</span><h2>{tr(lang,"已归档机会点","Archived opportunities")}</h2><span>{tr(lang,"归档不会删除原始机会资料；退出跟踪和恢复操作均保留在审计日志中。","Archiving preserves source opportunity data; archive and restore actions are retained in the audit log.")}</span></div><em className="status">{filtered.length} {tr(lang,"条归档","archived")}</em></div>{filtered.length ? filtered.map(item=>{const record=trackingById.get(item.id);return <article className="archive-record" key={item.id}><div className="archive-record-main"><strong>{lang==="zh"?item.title:item.titleEn}</strong><small>{item.id} · {localTerm(lang,item.country)} · {localTerm(lang,item.industry)}</small>{item.addedOn && <time dateTime={item.addedOn}>{tr(lang,"入库","Added")} · {item.addedOn}</time>}<p>{record?.reason || tr(lang,"未记录理由","No reason recorded")}</p><span>{tr(lang,"操作人","By")}：{record?.updatedBy || "—"} · {record?.updatedAt ? new Date(record.updatedAt).toLocaleString(lang==="zh"?"zh-CN":"en-GB") : "—"}</span></div><button disabled={trackingSaving} onClick={()=>void submitTrackingChange("tracked",[item.id])}>{tr(lang,"恢复跟踪","Restore tracking")}</button></article>}) : <div className="dispatch-empty-state">{tr(lang,"暂无归档机会点","No archived opportunities")}</div>}</section> : null}<div className="radar-layout" style={{display:trackingFilter === "archived" && canInternal ? "none" : undefined}}><section className="panel radar-list-panel"><div className="list-labels"><span>{canInternal ? tr(lang,"优先级 / 项目","Priority / project") : tr(lang,"共享 / 项目","Shared / project")}</span><span>{canInternal ? tr(lang,"可服务空间","Addressable") : tr(lang,"项目金额","Project value")}</span><span>{tr(lang,"时间窗口","Window")}</span><span>{canInternal ? tr(lang,"评分","Score") : tr(lang,"范围","Scope")}</span></div>{!filtered.length && <div className="dispatch-empty-state" role="status">{trackingFilter === "dispatched" ? tr(lang,"当前筛选条件下暂无已分发待跟进的机会。","No dispatched opportunities match these filters.") :
+            trackingFilter === "eplus" ? tr(lang,"当前筛选条件下没有 ePlus 归档。","No matching ePlus records.") : tr(lang,"当前筛选条件下没有机会点。","No matching opportunities.")}</div>}
+          <OpportunityList today={today} tracking={trackingById} onEPlus={openEPlus} items={filtered} activeId={selected.id} selectedIds={bulkIds} lang={lang} canInternal={canInternal} onSelect={item=>{setSelected(item);setDetailOrigin("radar")}} dispatched={dispatched} onToggle={toggleBulk}/></section>{detailOpen&&<DetailPanel tracking={trackingById.get(selected.id)} onEPlus={()=>openEPlus(selected)} key={selected.id} item={{...selected,golden:goldenIds.has(selected.id)}} lang={lang} canInternal={canInternal} onShare={()=>quickPush(selected)} onDispatch={()=>quickDispatch(selected)} onGolden={toggleGolden} onClose={closeDetail} onAnalyze={runOpportunityAIAnalysis}/>}</div></div>}
         {canInternal && view==='updates'&&<UpdatesView lang={lang} scanRuns={sourceScanRuns}/>}
         {MTL_LIBRARY_ENABLED && canInternal && view==='mtl'&&<MtlContentView lang={lang} assets={mtlAssets} opportunities={allOpportunities} onCreate={rows=>setMtlAssets(current=>[...rows,...current])} onToast={showToast} onOpenPush={pushHighPriority}/>}
-        {canInternal && view==='dispatch'&&!missingSections.includes("lead-distributions")&&<DispatchView owners={dispatchOwners} back={()=>{scrollTarget.current="follow-up";setDispatchTarget("");setView("command")}} lang={lang} now={now} target={dispatchTarget} clear={()=>setDispatchTarget("")} queue={leadDistributions} onRespond={respondDistribution}/>}
+        {canInternal && view==='dispatch'&&!missingSections.includes("lead-distributions")&&<DispatchView owners={dispatchOwners} admin={profile.identityType === "huawei_admin" && !missingSections.includes("dispatch-owners")} onImported={setDispatchOwners} back={()=>{scrollTarget.current="follow-up";setDispatchTarget("");setView("command")}} lang={lang} now={now} target={dispatchTarget} clear={()=>setDispatchTarget("")} queue={leadDistributions} onRespond={respondDistribution}/>}
         {canInternal && view==='partners'&&<PartnersView lang={lang} tracking={trackingById}/>}
         {canInternal && view==='email'&&<EmailPushView lang={lang} items={activeOpportunities} canInternal={canInternal} deliveryStatus={deliveryStatus} pushJobs={pushJobs} onConfigure={()=>setSettingsOpen(true)} onSend={sendEmailPackage}/>}
         {view==='approvals'&&<ApprovalsView lang={lang} queue={pendingAccounts} onQueueChange={setPendingAccounts} onRefresh={refreshApprovals} refreshing={refreshingApprovals} onToast={showToast}/>}
@@ -2135,8 +2194,18 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
       </div>
     </main>
     {canInternal && manualImportOpen&&<ManualImportModal lang={lang} close={()=>setManualImportOpen(false)} onCreated={acceptManualOpportunity} onToast={showToast}/>}
-    {canInternal && dispatchOpen&&<LeadDispatchModal history={leadDistributions} owners={dispatchOwners} items={dispatchItems} lang={lang} close={()=>setDispatchOpen(false)} onCreated={rows=>{scrollTarget.current="task-queue";setDetailOrigin(null);setDispatchTarget("");setLeadDistributions(current=>[...rows,...current]); setView("dispatch");}} onToast={showToast}/>}
-    {canInternal && eplusItem && <EPlusDialog item={eplusItem} lang={lang} onClose={()=>setEPlusItem(null)}
+    {canInternal && dispatchOpen&&<LeadDispatchModal history={leadDistributions} owners={dispatchOwners} items={dispatchItems} lang={lang} close={()=>setDispatchOpen(false)} onCreated={rows => {
+      setLeadDistributions(current => [...rows, ...current]);
+      setDetailOrigin(null);
+      setDispatchTarget("");
+      if (view === "radar") {
+        setBulkIds(new Set());
+      } else {
+        scrollTarget.current = "task-queue";
+        setView("dispatch");
+      }
+    }} onToast={showToast}/>}
+    {canInternal && eplusItem && <EPlusDialog key={eplusItem.id} item={eplusItem} remaining={eplusQueue.length} lang={lang} onClose={()=>setEPlusQueue([])}
       existing={trackingById.get(eplusItem.id)?.status === "eplus" ? trackingById.get(eplusItem.id) : undefined}
       onSaved={saveEPlusRow}/>}
     {canInternal && archiveModalOpen && <div className="modal-backdrop" onMouseDown={()=>{if(!trackingSaving)setArchiveModalOpen(false)}}><div className="modal tracking-archive-modal" role="dialog" aria-modal="true" onMouseDown={event=>event.stopPropagation()}><div className="modal-head"><div><span className="section-kicker">STOP TRACKING</span><h2>{tr(lang,"确认退出跟踪","Confirm stop tracking")}</h2></div><button disabled={trackingSaving} onClick={()=>setArchiveModalOpen(false)}>×</button></div><p>{tr(lang,`你选择了 ${trackedSelection.length} 个机会点。归档后会从首页和默认机会雷达中隐藏，但仍可在“已归档”中查看或恢复。`,`You selected ${trackedSelection.length} opportunities. Archived records will be hidden from the home page and default radar view, but remain available in Archived for review or restoration.`)}</p><label className="tracking-reason-field"><span>{tr(lang,"退出跟踪理由（必填）","Reason for stopping tracking (required)")}</span><textarea value={archiveReason} onChange={event=>setArchiveReason(event.target.value)} maxLength={1000} rows={4} placeholder={tr(lang,"例如：项目已取消、ICT范围不匹配、预算/采购路径不明确、重复线索……","e.g. project cancelled, no ICT fit, unclear budget/procurement path, duplicate lead…")}/><small>{archiveReason.trim().length}/1000</small></label><div className="modal-actions"><button disabled={trackingSaving} onClick={()=>setArchiveModalOpen(false)}>{tr(lang,"取消","Cancel")}</button><button className="primary" disabled={trackingSaving || !archiveReason.trim()} onClick={()=>void submitTrackingChange("archived",trackedSelection,archiveReason)}>{trackingSaving?tr(lang,"保存中…","Saving…"):tr(lang,"确认归档并退出跟踪","Confirm archive & stop tracking")}</button></div></div></div>}

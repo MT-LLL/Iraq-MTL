@@ -231,3 +231,46 @@ test("dispatch stage drill-down matches the counters across scopes and simultane
   );
   assert.equal(stageRows(rows, "confirmed").find((r) => r.item.id === "MEED-A").pending.length, 1);
 });
+
+test("radar groups successful dispatches once, preserves active follow-up and removes both archive types", async t => {
+  const { actions, load, add } = fixture(t);
+  const { dispatchedOpportunityIds } = load("./app/follow-up");
+  for (const id of ["MEED-A", "MEED-B", "unassigned"]) add(id);
+  const list = async () => {
+    const tracking = new Map((await actions.getOpportunityTracking()).map(row => [row.opportunityId, row]));
+    return [...dispatchedOpportunityIds(await actions.getLeadDistributions(), tracking)].sort();
+  };
+  await assert.rejects(actions.createLeadDistribution({ ...input, opportunityIds: ["MEED-A", "missing"] }));
+  assert.deepEqual(await list(), []);
+  const batch = { ...input, opportunityIds: ["MEED-A", "MEED-B"] };
+  const { distributions } = await actions.createLeadDistribution(batch);
+  assert.deepEqual(await list(), batch.opportunityIds);
+  await actions.respondLeadDistribution({ id: distributions[0].id, decision: "confirmed", note: "Accepted" });
+  const repeat = await actions.createLeadDistribution(batch);
+  await actions.respondLeadDistribution({ id: repeat.distributions[0].id, decision: "returned", note: "Reassign" });
+  assert.deepEqual(await list(), batch.opportunityIds);
+  await actions.setOpportunityTracking({ opportunityIds: ["MEED-A"], status: "archived", reason: "Paused" });
+  assert.deepEqual(await list(), ["MEED-B"]);
+  const converted = await actions.saveEPlusConversion({ opportunityId: "MEED-B", record: {
+    code: "EP-B", name: "Owner", phone: "+964 700 111 2222", email: "owner@demo.invalid", notes: "Ready",
+  } });
+  assert.equal(converted.ok, true);
+  assert.deepEqual(await list(), []);
+  await actions.setOpportunityTracking({ opportunityIds: ["MEED-A"], status: "tracked" });
+  assert.deepEqual(await list(), ["MEED-A"]);
+  assert.equal((await actions.getLeadDistributions()).length, 2);
+});
+
+test("assignee filter groups names across industry slots without combining task records", t => {
+  const { recipientOptions, recipientFilterKey } = fixture(t).load("./app/follow-up");
+  const tasks = [
+    { assigneeId: "edu", assigneeName: "  Li   Hui " },
+    { assigneeId: "elec", assigneeName: "ＬＩ　ＨＵＩ" },
+    { assigneeId: "edu", assigneeName: "Zhang" },
+    { assigneeId: "edu", assigneeName: "li hui" },
+  ];
+  const options = recipientOptions(tasks);
+  assert.deepEqual([...options.values()], ["Li Hui", "Zhang"]);
+  const [key] = options.keys();
+  assert.deepEqual(tasks.filter(t => recipientFilterKey(t) === key).map(t => t.assigneeId), ["edu", "elec", "edu"]);
+});

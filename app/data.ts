@@ -15,7 +15,16 @@ export type PartnerDirectoryEntry = {
   managerEmail: string;
 };
 
+export type RegionalOwner = {
+  region: "Southern Iraq" | "Jordan" | "Iraq" | "Lebanon";
+  name: string;
+  email: string;
+  employeeId: string;
+  partners: string[];
+};
+
 export type IndustryDispatchOwner = {
+  routes?: RegionalOwner[];
   id: string;
   industry: string;
   role: "solution_manager";
@@ -258,16 +267,17 @@ export const marketingContentLibrary: MarketingContent[] = [
 ];
 
 export const industryDispatchDirectory: IndustryDispatchOwner[] = [
-  { id: "DISP-EDU-SM", industry: "Education", role: "solution_manager", roleLabel: "教育解决方案经理", name: "LIHUI", email: "", phone: "", coverage: "校园网、智慧教室、云与存储", slaHours: 24 },
-  { id: "DISP-ELEC-SM", industry: "Electricity", role: "solution_manager", roleLabel: "电力解决方案经理", name: "Yousef Nasser", email: "power.solution@huawei.example", phone: "+962 79 120 0301", coverage: "电网、变电站、光伏、储能、数字能源", slaHours: 24 },
-  { id: "DISP-GOV-SM", industry: "Government Sector", role: "solution_manager", roleLabel: "政府解决方案经理", name: "Lina Haddad", email: "gov.solution@huawei.example", phone: "+964 770 120 0101", coverage: "内政、公共安全、电子政务、数据中心", slaHours: 24 },
-  { id: "DISP-HEALTH-SM", industry: "Healthcare", role: "solution_manager", roleLabel: "医疗解决方案经理", name: "Sara Al-Hadidi", email: "health.solution@huawei.example", phone: "+962 79 120 0801", coverage: "医院园区、医疗云、数据存储、协作", slaHours: 24 },
-  { id: "DISP-MECH-SM", industry: "Machinery & Electronic", role: "solution_manager", roleLabel: "机械电子解决方案经理", name: "George Haddad", email: "machinery-electronic.solution@huawei.example", phone: "+961 70 120 1201", coverage: "制造、园区、工业网络、边缘计算、ICT设备类采购", slaHours: 24 },
-  { id: "DISP-OIL-SM", industry: "Oil & Gas", role: "solution_manager", roleLabel: "油气解决方案经理", name: "Oil & Gas Solutions", email: "oilgas.solution@huawei.example", phone: "+964 780 120 0401", coverage: "油田专网、园区网络、边缘DC、视频与运维", slaHours: 24 },
-  { id: "DISP-RAIL-SM", industry: "Railway", role: "solution_manager", roleLabel: "铁路解决方案经理", name: "Ahmed Al-Samarrai", email: "railway.solution@huawei.example", phone: "+964 770 120 0601", coverage: "轨交通信、承载网络、站点云与运维", slaHours: 24 },
-  { id: "DISP-RETAIL-SM", industry: "Retail & Wholesale", role: "solution_manager", roleLabel: "零售批发解决方案经理", name: "Nour Mansour", email: "retail-wholesale.solution@huawei.example", phone: "+962 79 120 0901", coverage: "零售、批发、商业园区、办公协作", slaHours: 24 },
-  { id: "DISP-ROAD-SM", industry: "Road", role: "solution_manager", roleLabel: "道路交通解决方案经理", name: "Omar Kareem", email: "road.solution@huawei.example", phone: "+964 770 120 0603", coverage: "道路、智慧交通、城市交通控制中心", slaHours: 24 },
-  { id: "DISP-WATER-TRANSPORT-SM", industry: "Water Transport", role: "solution_manager", roleLabel: "水运解决方案经理", name: "Ali Al-Mousawi", email: "water-transport.solution@huawei.example", phone: "+964 780 120 1101", coverage: "港口、航运、水运枢纽、园区网络", slaHours: 24 },
+  { id: "DISP-EDU-SM", industry: "Education", role: "solution_manager", roleLabel: "教育解决方案经理", name: "", email: "", phone: "", coverage: "校园网、智慧教室、云与存储", slaHours: 24 },
+  { id: "DISP-ELEC-SM", industry: "Electricity", role: "solution_manager", roleLabel: "电力解决方案经理", name: "", email: "", phone: "", coverage: "电网、变电站、光伏、储能、数字能源", slaHours: 24 },
+  { id: "DISP-GOV-SM", industry: "Government Sector", role: "solution_manager", roleLabel: "政府解决方案经理", name: "", email: "", phone: "", coverage: "内政、公共安全、电子政务、数据中心", slaHours: 24 },
+  { id: "DISP-HEALTH-SM", industry: "Healthcare", role: "solution_manager", roleLabel: "医疗解决方案经理", name: "", email: "", phone: "", coverage: "医院园区、医疗云、数据存储、协作", slaHours: 24 },
+  { id: "DISP-MECH-SM", industry: "Machinery & Electronic", role: "solution_manager", roleLabel: "机械电子解决方案经理", name: "", email: "", phone: "", coverage: "制造、园区、工业网络、边缘计算、ICT设备类采购", slaHours: 24 },
+  { id: "DISP-OIL-SM", industry: "Oil & Gas", role: "solution_manager", roleLabel: "油气解决方案经理", name: "", email: "", phone: "", coverage: "油田专网、园区网络、边缘DC、视频与运维", slaHours: 24 },
+  { id: "DISP-RAIL-SM", industry: "Railway", role: "solution_manager", roleLabel: "铁路解决方案经理", name: "", email: "", phone: "", coverage: "轨交通信、承载网络、站点云与运维", slaHours: 24 },
+  { id: "DISP-RETAIL-SM", industry: "Retail & Wholesale", role: "solution_manager", roleLabel: "零售批发解决方案经理", name: "", email: "", phone: "", coverage: "零售、批发、商业园区、办公协作", slaHours: 24 },
+  { id: "DISP-ROAD-SM", industry: "Road", role: "solution_manager", roleLabel: "道路交通解决方案经理", name: "", email: "", phone: "", coverage: "道路、智慧交通、城市交通控制中心", slaHours: 24 },
+  { id: "DISP-WATER-TRANSPORT-SM", industry: "Water Transport", role: "solution_manager", roleLabel: "水运解决方案经理", name: "", email: "", phone: "", coverage: "港口、航运、水运枢纽、园区网络", slaHours: 24 },
+  { id: "DISP-TRANSPORT-SM", industry: "Transport", role: "solution_manager", roleLabel: "交通解决方案经理", name: "", email: "", phone: "", coverage: "综合交通", slaHours: 24 },
 ];
 
 export type BilingualAnalysisText = {

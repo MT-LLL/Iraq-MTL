@@ -1,4 +1,4 @@
-import type { LeadDistributionView } from "./actions";
+import type { LeadDistributionView, OpportunityTrackingView } from "./actions";
 import type { Opportunity } from "./data";
 
 const hour = 3600000;
@@ -38,6 +38,40 @@ function channel(item: Opportunity) {
 }
 
 export type Channel = ReturnType<typeof channel>;
+// Dispatch is a subset of active tracking. All historical tasks count, including
+// returned ones that need rerouting. Archiving takes precedence over task history.
+export function dispatchedOpportunityIds(
+  tasks: LeadDistributionView[],
+  tracking: ReadonlyMap<string, OpportunityTrackingView>,
+) {
+  const ids = new Set<string>();
+  for (const task of tasks) {
+    for (const id of task.opportunityIds) {
+      if ((tracking.get(id)?.status ?? "tracked") === "tracked") ids.add(id);
+    }
+  }
+  return ids;
+}
+
+// The industry slot identifies a route, not a person. Group visible names
+// across routes without exposing private recipient addresses to other users.
+function ownerLabel(task: LeadDistributionView) {
+  return task.assigneeName.normalize("NFKC").trim().replace(/\s+/g, " ");
+}
+
+export function recipientFilterKey(task: LeadDistributionView) {
+  return ownerLabel(task).toLowerCase();
+}
+
+export function recipientOptions(tasks: LeadDistributionView[]) {
+  const options = new Map<string, string>();
+  for (const task of tasks) {
+    const key = recipientFilterKey(task);
+    if (key && !options.has(key)) options.set(key, ownerLabel(task));
+  }
+  return options;
+}
+
 export function followUpRows(items: Opportunity[], tasks: LeadDistributionView[], now: number) {
   const byId = new Map<string, LeadDistributionView[]>();
   for (const task of tasks) {

@@ -4,37 +4,59 @@ import { fixture } from "./local-runtime.mjs";
 
 const input = { opportunityIds: ["edu"], industryTags: ["Education"], assigneeIds: ["DISP-EDU-SM"] };
 
-test("the ten industries each have one solution manager and no retired contact details", (t) => {
+test("all industry slots start empty, including education and general transport", (t) => {
   const { load } = fixture(t);
   const owners = load("./app/data").industryDispatchDirectory;
-  assert.equal(owners.length, 10);
-  assert.equal(new Set(owners.map((o) => o.industry)).size, 10);
+  assert.equal(owners.length, 11);
+  assert.equal(new Set(owners.map((o) => o.industry)).size, 11);
   assert.ok(owners.every((o) => o.role === "solution_manager" && o.id.endsWith("-SM")));
-  const education = owners.find((o) => o.industry === "Education");
-  assert.equal(education.name, "LIHUI");
-  assert.equal(education.phone, "");
-  assert.equal(education.email, "");
+  assert.ok(owners.every((o) => !o.name && !o.email && !o.phone && !o.routes?.length));
 });
 
-test("the private directory and new education assignments use the same server-side mailbox", async (t) => {
-  const { add, load, actions, sql, env } = fixture(t);
+const south = {
+  region: "Southern Iraq", name: "QA South", email: "qa.south@huawei.com", employeeId: "0001",
+  industries: { Education: ["One", "Two"], Transport: ["Three"] },
+};
+const jordan = {
+  region: "Jordan", name: "QA North", email: "QA.North@huawei.com",
+  industries: { Education: ["Four"], Healthcare: ["Four"] },
+};
+
+test("only admins can initialize private routes, with neither automatic assignment nor contact details in audits", async (t) => {
+  const { add, load, actions, sql } = fixture(t);
   add("edu");
-  env.MSSD_EDUCATION_MANAGER_EMAIL = " Example.Education@huawei.com ";
+  const raw = JSON.stringify([south, jordan]);
+  await assert.rejects(actions.importIndustryDirectory(raw), /FORBIDDEN/);
+  sql.exec("UPDATE users SET identity_type='huawei_admin'");
+  assert.deepEqual(await actions.importIndustryDirectory(raw), { ok: true });
+  assert.equal((await actions.importIndustryDirectory(JSON.stringify([south]))).error, "conflict");
   const directory = await load("./app/dispatch-directory").internalDispatchDirectory(load("./db").getDb());
-  const manager = directory.find((o) => o.industry === "Education");
-  assert.equal(manager.email, "example.education@huawei.com");
-  const { distributions } = await actions.createLeadDistribution({
-    ...input,
-    assigneeIds: ["DISP-EDU-SM", "DISP-EDU-SM"],
-    assigneeEmail: "ignored@demo.invalid",
-  });
-  assert.equal(distributions.length, 1);
-  const row = sql.prepare("SELECT * FROM lead_distributions").get();
-  assert.equal(row.assignee_name, "LIHUI");
-  assert.equal(row.assignee_email, manager.email);
-  assert.equal(row.assignee_id, manager.id);
-  assert.equal(distributions[0].slaHours, 24);
-  assert.equal("assigneeEmail" in distributions[0], false);
+  const { matchesCountry } = load("./app/industry-routes");
+  const routes = directory.find(o => o.industry === "Education").routes;
+  assert.equal(routes.length, 2);
+  assert.deepEqual(routes.filter(r => matchesCountry(r, "约旦")).map(r => r.email), [jordan.email]);
+  assert.equal(routes[0].employeeId, "0001");
+  assert.deepEqual(routes[0].partners, ["One", "Two"]);
+  assert.equal(directory.find(o => o.industry === "Road").routes.length, 0);
+  assert.equal(directory.find(o => o.industry === "Transport").routes[0].partners[0], "Three");
+  const audit = sql.prepare("SELECT * FROM audit_logs").all();
+  assert.equal(audit.length, 1);
+  assert.doesNotMatch(JSON.stringify(audit), /QA South|@huawei|0001.*One|Four/);
+  await assert.rejects(actions.createLeadDistribution(input), /ASSIGNEE_EMAIL_UNAVAILABLE/);
+});
+
+test("incomplete, unknown or duplicate routes cannot partially initialize the directory", async (t) => {
+  const { actions, sql } = fixture(t);
+  sql.exec("UPDATE users SET identity_type='huawei_admin'");
+  for (const bad of [
+    { name: "" }, { region: "unknown" }, { email: "test@demo.invalid" }, { employeeId: 1 },
+    { industries: { Unknown: ["Test"] } }, { industries: { Education: ["ABC", " abc"] } },
+    { industries: { Education: [] } }, { extra: "unused" },
+  ]) {
+    assert.equal((await actions.importIndustryDirectory(JSON.stringify([south, { ...jordan, ...bad }]))).error, "invalid");
+  }
+  assert.equal(sql.prepare("SELECT count(*) n FROM internal_resources").get().n, 0);
+  assert.equal(sql.prepare("SELECT count(*) n FROM audit_logs").get().n, 0);
 });
 
 test("retired assignees and off-industry selections fail without creating a partial distribution", async (t) => {
@@ -70,9 +92,8 @@ const contact = {
 };
 
 test("manual contact survives reload and response, leaves the directory intact and never sends email", async (t) => {
-  const { actions, add, mail, sql, env, load } = fixture(t);
+  const { actions, add, mail, sql, load } = fixture(t);
   add("edu");
-  env.MSSD_EDUCATION_MANAGER_EMAIL = "directory@huawei.com";
   const {
     distributions: [task],
   } = await actions.createLeadDistribution({
@@ -92,7 +113,7 @@ test("manual contact survives reload and response, leaves the directory intact a
   const answer = await actions.respondLeadDistribution({ id: task.id, decision: "confirmed" });
   assert.deepEqual(answer.distribution.contact, task.contact);
   const dir = await load("./app/dispatch-directory").internalDispatchDirectory(load("./db").getDb());
-  assert.equal(dir.find((o) => o.id === contact.ownerId).email, env.MSSD_EDUCATION_MANAGER_EMAIL);
+  assert.equal(dir.find((o) => o.id === contact.ownerId).email, "");
   assert.equal(mail.length, 0);
   assert.doesNotMatch(
     JSON.stringify(sql.prepare("select * from audit_logs").all()),

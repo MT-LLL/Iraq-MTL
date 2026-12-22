@@ -38,11 +38,12 @@ The production workflow uses the same script with `--remote` after `npm run chec
 
 Before releasing, follow the [private data migration guide](docs/PRIVATE_DATA.md). The one-time V2.0 cutover carries forward missing resources from the outgoing production tree. Later deployments only ensure the table exists. Merging to main triggers a production deployment.
 
+Approved administrators can import the regional directory under Lead Dispatch. Keep the JSON file outside the repository. It is stored in the private D1 resource `industry-partners`. Unassigned industries stay empty until completed.
+
 ## 3. Configure secrets and variables
 
 In Cloudflare dashboard, set Worker variables/secrets:
 
-- `MSSD_EDUCATION_MANAGER_EMAIL` is an optional Worker secret for the Education solution manager's corporate address. Without it, the server matches the nominated mailbox against the existing administrator configuration or approved internal accounts. If no address matches, the sender must enter one in the dispatch form. Never grant an administrator role to configure dispatch.
 - `MSSD_ADMIN_EMAILS` as a Worker secret with the approved administrator addresses. Verify the existing setting before upgrading. The deployment preserves dashboard variables.
 - `MSSD_SITE_URL`
 - `RESEND_API_KEY` as a secret
