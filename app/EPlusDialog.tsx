@@ -8,12 +8,13 @@ import type { Opportunity } from "./data";
 type Props = {
   item: Opportunity;
   existing?: OpportunityTrackingView;
+  remaining?: number;
   lang: "zh" | "en";
   onClose: () => void;
   onSaved: (row: OpportunityTrackingView) => void;
 };
 
-export function EPlusDialog({ item, existing, lang, onClose, onSaved }: Props) {
+export function EPlusDialog({ item, existing, remaining = 1, lang, onClose, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<keyof EPlusRecord | "conflict" | "failed" | null>(null);
@@ -80,6 +81,8 @@ export function EPlusDialog({ item, existing, lang, onClose, onSaved }: Props) {
         <div className="eplus-project">
           <strong>{lang === "zh" ? item.title : item.titleEn || item.title}</strong>
           <small>{item.id}</small>
+          {remaining > 1 && <small>{t(`含当前项目还需填写 ${remaining} 个，逐项保存。取消将保留已保存的项目。`,
+            `${remaining} projects remaining, including this one. Cancel keeps saved records.`)}</small>}
         </div>
         <p>{t("以下均为必填项。", "All fields are required. ")}
           {existing
@@ -113,7 +116,7 @@ export function EPlusDialog({ item, existing, lang, onClose, onSaved }: Props) {
         <div className="modal-actions">
           <button type="button" disabled={saving} onClick={onClose}>{t("取消", "Cancel")}</button>
           <button type="submit" className="primary" disabled={saving}>
-            {saving ? t("保存中…", "Saving…") : existing ? t("保存修改", "Save changes") : t("确认转机会点并归档", "Convert and archive")}
+            {saving ? t("保存中…", "Saving…") : existing ? t("保存修改", "Save changes") : remaining > 1 ? t("保存并继续下一项", "Save and continue") : t("确认转机会点并归档", "Convert and archive")}
           </button>
         </div>
       </form>

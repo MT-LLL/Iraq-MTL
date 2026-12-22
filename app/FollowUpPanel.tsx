@@ -7,6 +7,8 @@ import {
   dueTime,
   funnel,
   overdue,
+  recipientFilterKey,
+  recipientOptions,
   stageRows,
   type DispatchStage,
   type Channel,
@@ -438,10 +440,6 @@ function Task({
   );
 }
 
-// The same industry slot can be assigned to different people across tasks.
-const recipientFilterKey = (task: LeadDistributionView) =>
-  JSON.stringify([task.assigneeId, task.assigneeName]);
-
 export function DispatchQueue({
   tasks,
   lang,
@@ -463,9 +461,10 @@ export function DispatchQueue({
   const [owner, setOwner] = useState("");
   const [offset, setOffset] = useState(0);
   const zh = lang === "zh";
-  const pool = tasks.filter(
-    (t) => (!target || t.opportunityIds.includes(target)) && (!owner || recipientFilterKey(t) === owner),
-  );
+  const scoped = target ? tasks.filter((t) => t.opportunityIds.includes(target)) : tasks;
+  const owners = recipientOptions(scoped);
+  const selectedOwner = owners.has(owner) ? owner : "";
+  const pool = selectedOwner ? scoped.filter((t) => recipientFilterKey(t) === selectedOwner) : scoped;
   const options = [
     ["all", zh ? "全部" : "All"],
     ["overdue", zh ? "超时" : "Overdue"],
@@ -486,7 +485,6 @@ export function DispatchQueue({
           : b.requestedAt.localeCompare(a.requestedAt)),
     );
   const start = pageStart(offset, rows.length);
-  const owners = new Map(tasks.map((t) => [recipientFilterKey(t), t.assigneeName]));
   return (
     <section id="task-queue" className="panel fu-panel">
       <header>
@@ -496,7 +494,7 @@ export function DispatchQueue({
         </div>
         <select
           aria-label={zh ? "责任人" : "Assignee"}
-          value={owner}
+          value={selectedOwner}
           onChange={(e) => {
             setOwner(e.target.value);
             setOffset(0);
