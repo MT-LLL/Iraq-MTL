@@ -9,9 +9,9 @@ import { withoutMeedLinks } from "./publication";
 import { renderReport } from "./report-render";
 import { internalPartnerDirectory } from "./internal-resources";
 import { receiptOrigin } from "./receipt-url";
-import { readLockLedger, writePartnerLock, type LockQuery, type LockEdit } from "./partner-locks";
+import { readPartnerProgress, readLockLedger, writePartnerLock, type LockQuery, type LockEdit } from "./partner-locks";
 import { readPartnerReceipts, type ReceiptQuery } from "./partner-receipts";
-import { partnerBrief, partnerSafeOpportunities } from "./partner-brief";
+import { partnerBrief, partnerDeliveryBrief, partnerSafeOpportunities } from "./partner-brief";
 export type { WeeklyReportSnapshot } from "./reports";
 import { env } from "cloudflare:workers";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
@@ -125,7 +125,7 @@ export type PartnerPushConfirmationView = {
   openedAt: string;
   openCount: number;
   acknowledgedAt: string;
-  opportunities: ReturnType<typeof partnerBrief>[];
+  opportunities: ReturnType<typeof partnerDeliveryBrief>[];
 };
 
 export type PendingRegistrationView = {
@@ -509,7 +509,7 @@ function assertWeeklyReportAccess(profile: Awaited<ReturnType<typeof currentIden
   if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) throw new Error("FORBIDDEN");
 }
 
-export async function getWeeklyReportSnapshot(weekStart: string, weekEnd: string, audience: Edition, language: Language = "zh", edits?: WeeklyReportSnapshot) {
+export async function getWeeklyReportSnapshot(weekStart: string, weekEnd: string, audience: Edition, language: Language = "en", edits?: Parameters<typeof buildReport>[3]) {
   const { profile, db } = await currentIdentity();
   assertWeeklyReportAccess(profile);
   return buildReport(await reportData(db, weekStart, weekEnd), audience, language, edits);
@@ -997,7 +997,8 @@ export async function recordPush(input: {
 }) {
   const { profile, db } = await currentIdentity();
   if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) throw new Error("FORBIDDEN");
-  checkEdition(input.audience, input.lang ?? "zh");
+  const language = input.lang ?? "en";
+  checkEdition(input.audience, language);
   const external = input.audience === "partner";
   const requestedPartnerIds = new Set(input.partners?.map(partner => partner.id) ?? []);
   const directory = external && requestedPartnerIds.size ? await internalPartnerDirectory(db) : [];
@@ -1021,7 +1022,9 @@ export async function recordPush(input: {
     const baseMetadata = {
       partners,
       managers: [...new Set(partners.map(partner => partner.manager))],
-      lang: input.lang ?? "zh",
+      lang: language,
+      // Direct delivery does not publish a project in the portal or change its license.
+      ...(external && { directIds: selectedOpportunities.filter(item => !item.partnerShareable).map(item => item.id) }),
       slaHours,
       slaDueAt,
       ackToken,
@@ -1031,7 +1034,7 @@ export async function recordPush(input: {
     await db.insert(pushJobs).values({ id, actorId: profile.id, audience: input.audience, channel: input.channel, recipient, opportunityIds: JSON.stringify(selectedOpportunities.map(item => item.id)), metadata: JSON.stringify(baseMetadata), status: "sending", createdAt: now });
     let delivery;
     try {
-      delivery = await deliverNotification({ channel: input.channel, recipient, opportunities: selectedOpportunities, audience: input.audience, actorName: profile.name, lang: input.lang ?? "zh", context: { pushId: id, ackToken, slaDueAt } });
+      delivery = await deliverNotification({ channel: input.channel, recipient, opportunities: selectedOpportunities, audience: input.audience, actorName: profile.name, lang: language, context: { pushId: id, ackToken, slaDueAt } });
     } catch (error) {
       const code = error instanceof NotificationError ? error.code : "DELIVERY_FAILED";
       const providerMessage = error instanceof Error ? error.message.slice(0, 500) : "Unknown delivery failure";
@@ -1074,6 +1077,28 @@ async function requireInternalUser() {
   return profile;
 }
 
+export async function getOverviewActivity(through: string) {
+  await requireInternalUser();
+  const end = Date.parse(through + "T00:00:00+03:00") + 86400000;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(through) || !Number.isFinite(end)) throw new Error("INVALID_DATE");
+  // Count transitions, never later edits to an ePlus record. Read only the
+  // selected week and no contact data or free-text audit metadata.
+  const events = env.DB.prepare(`SELECT DISTINCT entity_id opportunityId,
+      date(created_at/1000,'unixepoch','+3 hours') day,
+      CASE WHEN action='opportunity.eplus.converted' THEN 'eplus' ELSE 'archived' END kind
+    FROM audit_logs WHERE entity_type='opportunity' AND created_at>=? AND created_at<?
+      AND action IN ('opportunity.eplus.converted','opportunity.tracking.archived',
+        'opportunity.tracking.auto_archived_expired_milestone')
+      AND coalesce(json_extract(CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END,
+        '$.previousStatus'),'tracked')<>'archived'`)
+    .bind(end - 7 * 86400000, end).all<{ opportunityId: string; day: string; kind: "eplus" | "archived" }>();
+  const [activity, partners] = await Promise.allSettled([events, readPartnerProgress(env.DB)]);
+  return {
+    events: activity.status === "fulfilled" ? activity.value.results : null,
+    partners: partners.status === "fulfilled" ? partners.value : null,
+  };
+}
+
 export async function getPartnerLocks(input: LockQuery) {
   await requireInternalUser();
   return readLockLedger(env.DB, input);
@@ -1089,7 +1114,7 @@ export async function getPartnerReceipts(input: ReceiptQuery) {
   return readPartnerReceipts(env.DB, input);
 }
 
-type ReceiptAccess = { id: string; token: string };
+type ReceiptAccess = { id: string; token: string; lang?: "zh" | "en" };
 
 async function receiptAccess(input: ReceiptAccess) {
   const db = getDb();
@@ -1105,7 +1130,12 @@ async function receiptAccess(input: ReceiptAccess) {
     ${storedOpportunities.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
     AND NOT EXISTS (SELECT 1 FROM opportunity_tracking t
       WHERE t.opportunity_id=${storedOpportunities.id} AND t.status<>'tracked')`);
-  const selected = partnerSelection(rows.map(item => toClientOpportunity(item)), ids);
+  const directIds = new Set(Array.isArray(metadata.directIds) ? metadata.directIds : []);
+  const projects = Array.isArray(metadata.directIds)
+    ? await allAvailableOpportunities(db, rows)
+    : rows.map(item => toClientOpportunity(item));
+  // Keep legacy links and previously published selections revocable.
+  const selected = partnerSelection(projects.filter(item => item.partnerShareable || directIds.has(item.id)), ids);
   return { row, metadata, selected };
 }
 
@@ -1130,8 +1160,9 @@ async function recordReceiptEvent(row: StoredPushJob, token: string, kind: "open
         AND coalesce(json_extract(j.metadata,'$.ackStatus'),'') NOT IN ('confirmed','acknowledged')
         AND NOT EXISTS (SELECT 1 FROM json_each(j.opportunity_ids) p
           LEFT JOIN opportunities o ON o.id=p.value LEFT JOIN opportunity_tracking t ON t.opportunity_id=p.value
-          WHERE o.id IS NULL OR o.review_status<>'verified' OR coalesce(o.source_license,'') NOT IN ('public','partner-approved')
-            OR coalesce(t.status,'tracked')<>'tracked')`)
+          WHERE o.id IS NULL OR coalesce(t.status,'tracked')<>'tracked'
+            OR ((o.review_status<>'verified' OR coalesce(o.source_license,'') NOT IN ('public','partner-approved'))
+              AND NOT EXISTS (SELECT 1 FROM json_each(j.metadata,'$.directIds') d WHERE d.value=p.value)))`)
       .bind(event, actor, "push." + kind, JSON.stringify({ channel: row.channel }), at.getTime(), row.id,
         token, opened ? "$.openedAt" : "$.acknowledgedAt"),
     env.DB.prepare(`UPDATE push_jobs SET metadata=json_patch(metadata,?)
@@ -1147,7 +1178,7 @@ export async function getPartnerPushConfirmation(input: ReceiptAccess): Promise<
     if (patch) Object.assign(metadata, patch);
     else Object.assign(metadata, (await receiptAccess(input)).metadata);
   }
-  const lang = metadata.lang === "en" ? "en" : "zh";
+  const lang = input.lang === "en" || input.lang === "zh" ? input.lang : metadata.lang === "en" ? "en" : "zh";
   return {
     ok: true, lang, id: row.id, channel: row.channel, createdAt: row.createdAt.toISOString(),
     slaDueAt: typeof metadata.slaDueAt === "string" ? metadata.slaDueAt : "",
@@ -1155,7 +1186,8 @@ export async function getPartnerPushConfirmation(input: ReceiptAccess): Promise<
     openedAt: typeof metadata.openedAt === "string" ? metadata.openedAt : "",
     openCount: typeof metadata.openCount === "number" ? metadata.openCount : metadata.openedAt ? 1 : 0,
     acknowledgedAt: typeof metadata.acknowledgedAt === "string" ? metadata.acknowledgedAt : "",
-    opportunities: selected.map(item => partnerBrief(item, lang)),
+    opportunities: selected.map(item => Array.isArray(metadata.directIds)
+      ? partnerDeliveryBrief(item, lang) : { ...partnerBrief(item, lang), projectContacts: [] }),
   };
 }
 

@@ -116,7 +116,9 @@ export function buildReport(
   data: Awaited<ReturnType<typeof reportData>>,
   audience: Edition,
   language: Language,
-  edits?: WeeklyReportSnapshot,
+  edits?: Partial<Omit<WeeklyReportSnapshot, "topOpportunities">> & {
+    topOpportunities: (Partial<WeeklyReportSnapshot["topOpportunities"][number]> & { id: string })[];
+  },
   history = false,
 ): WeeklyReportSnapshot {
   checkEdition(audience, language);

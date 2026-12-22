@@ -10,12 +10,13 @@ import {
   type WeeklyReportSnapshot,
 } from "./actions";
 type Props = { lang: "zh" | "en"; emailReady: boolean; onToast: (s: string) => void };
+import { LanguageSwitch } from "./LanguageSwitch";
 import { reportMetrics, renderReport } from "./report-render";
 import { previousBaghdadWeek } from "./report-period";
 type Project = WeeklyReportSnapshot["topOpportunities"][number];
 export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
   const [audience, setAudience] = useState<"internal" | "partner">("internal"),
-    [language, setLanguage] = useState<"zh" | "en">(lang);
+    [language, setLanguage] = useState<"zh" | "en">("en");
   const [weekStart, setWeekStart] = useState(() => previousBaghdadWeek(Date.now()).weekStart);
   const [weekEnd, setWeekEnd] = useState(() => previousBaghdadWeek(Date.now()).weekEnd);
   const [snapshot, setSnapshot] = useState<WeeklyReportSnapshot | null>(null),
@@ -41,7 +42,9 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
   const metrics = snapshot ? reportMetrics(snapshot, audience, language) : [];
   const request = useRef(0);
   const searches = useRef<Record<number, number>>({});
+  const drafts = useRef<Partial<Record<"en" | "zh", WeeklyReportSnapshot>>>({});
   const reset = () => {
+    drafts.current = {};
     request.current++;
     searches.current = {};
     setSnapshot(null);
@@ -191,12 +194,40 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
       onToast(e instanceof Error ? e.message : "Unable to load report");
     }
   };
+  const switchLanguage = async (next: "en" | "zh") => {
+    if (language === next || busy || sending || saving) return;
+    const version = ++request.current;
+    searches.current = {};
+    setSearchingSlot(null);
+    setSearchQueries({});
+    setSearchResults({});
+    if (!snapshot) {
+      setLanguage(next);
+      return;
+    }
+    drafts.current[language] = snapshot;
+    const previous = drafts.current[next];
+    setBusy(true);
+    try {
+      const result = previous ?? await getWeeklyReportSnapshot(weekStart, weekEnd, audience, next, {
+        topOpportunities: snapshot.topOpportunities.map(({ id, owner }) => ({ id, owner })),
+      });
+      if (request.current !== version) return;
+      setLanguage(next);
+      setSnapshot(result);
+    } catch {
+      if (request.current === version) onToast(t("暂时无法切换，已保留当前草稿。", "Unable to switch languages. Your draft is unchanged."));
+    } finally {
+      if (request.current === version) setBusy(false);
+    }
+  };
   const generate = async () => {
     const version = ++request.current;
     setBusy(true);
     try {
       const result = await getWeeklyReportSnapshot(weekStart, weekEnd, audience, language);
       if (request.current !== version) return;
+      drafts.current = {};
       setSnapshot(result);
       setSearchQueries({});
       setSearchResults({});
@@ -333,19 +364,8 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
             <option value="partner">{t("伙伴安全版", "Partner-safe")}</option>
           </select>
         </label>
-        <label>
-          {t("语言", "Language")}
-          <select
-            value={language}
-            onChange={(e) => {
-              reset();
-              setLanguage(e.target.value as "zh" | "en");
-            }}
-          >
-            <option value="zh">中文</option>
-            <option value="en">English</option>
-          </select>
-        </label>
+        <LanguageSwitch label={lang === "zh" ? "周报语言" : "Report language"} value={language}
+          onChange={switchLanguage} disabled={busy || sending || saving}/>
       </div>
       {snapshot ? (
         <div className="weekly-report-paper">

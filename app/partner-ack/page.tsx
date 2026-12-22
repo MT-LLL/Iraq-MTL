@@ -13,20 +13,20 @@ function single(value: string | string[] | undefined) {
 
 export default async function PartnerAckPage({ searchParams }: { searchParams?: Promise<SearchParams> | SearchParams }) {
   const params = await Promise.resolve(searchParams ?? {});
-  const requestedLang: Lang = single(params.lang) === "en" ? "en" : "zh";
+  const requestedLang: Lang = single(params.lang) === "zh" ? "zh" : "en";
   const id = single(params.push);
   const token = single(params.token);
   const selectedOpportunityId = single(params.opportunity);
   const retry = single(params.retry) === "1";
   let data;
   try {
-    data = await getPartnerPushConfirmation({ id, token });
+    data = await getPartnerPushConfirmation({ id, token, lang: requestedLang });
   } catch {
     return <main className="partner-ack-page">
       <section className="partner-ack-shell error">
         <span className="section-kicker">PARTNER SAFE LINK</span>
         <h1>{tr(requestedLang, "线索链接无效或已过期", "Invalid or expired lead link")}</h1>
-        <p>{tr(requestedLang, "请联系华为伙伴经理重新发送MTL内容或机会链接。", "Please contact the Huawei partner manager for a new MTL content or opportunity link.")}</p>
+        <p>{tr(requestedLang, "烦请联系华为伙伴经理获取新的项目链接，感谢您的理解。", "Please contact the Huawei partner manager for a new MTL content or opportunity link.")}</p>
       </section>
     </main>;
   }
@@ -44,10 +44,10 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
         <div>
           <span className="section-kicker">IRAQ MSSD · PARTNER SAFE BRIEF</span>
           <h1>{tr(lang, "伙伴线索确认", "Partner lead confirmation")}</h1>
-          <p>{tr(lang, "该页面仅展示伙伴可见的公开项目范围、关键节点、产品匹配、采购入口和下一步动作；内部评分、赢单判断、竞争策略、Owner、其他伙伴信息和华为可服务空间已脱敏。", "This page only shows partner-visible public project scope, key milestones, product mapping, contact/procurement entry and next actions. Internal score, win assessment, competitive strategy, owner, other partner information and Huawei addressable scope are redacted.")}</p>
+          <p>{tr(lang, "感谢您查阅项目。烦请告知贵公司是否有意参与，以及希望我们提供哪些支持。", "Thank you for reviewing these opportunities. Could you please let us know if you are interested and how we can help?")}</p>
         </div>
         <div className="ack-status-card">
-          <small>{tr(lang, "反馈 SLA", "Feedback SLA")}</small>
+          <small>{tr(lang, "期待您在此日期前反馈", "We would appreciate your feedback by")}</small>
           <strong>{data.slaDueAt ? new Date(data.slaDueAt).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : tr(lang, "待生成", "TBD")}</strong>
           <span className={alreadyConfirmed ? "confirmed" : "pending"}>{alreadyConfirmed ? tr(lang, "已确认", "Confirmed") : tr(lang, "等待确认", "Pending")}</span>
           <small>{openedLabel}</small>
@@ -59,7 +59,7 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
         <div className="ack-completion-copy">
           <span>{tr(lang, "伙伴协同状态", "Partner collaboration status")}</span>
           <h2>{tr(lang, "伙伴协同已完成", "Partner collaboration completed")}</h2>
-          <p>{tr(lang, "你已成功接收该机会包，确认结果已经同步至华为后台，无需重复提交。", "You have successfully received this opportunity package. The confirmation is synchronized to the Huawei backend; no further submission is required.")}</p>
+          <p>{tr(lang, "您已成功接收该机会包，确认结果已经同步至华为后台，无需重复提交。", "You have successfully received this opportunity package. The confirmation is synchronized to the Huawei backend; no further submission is required.")}</p>
           <div className="ack-completion-facts">
             <div><small>{tr(lang, "确认时间", "Confirmed at")}</small><strong>{confirmedAtLabel}</strong></div>
             <div><small>{tr(lang, "协同状态", "Collaboration status")}</small><strong>{tr(lang, "已接收并开始跟进", "Received and follow-up started")}</strong></div>
@@ -70,11 +70,11 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
 
       {retry && !alreadyConfirmed && <p role="alert" className="send-blocker">{tr(lang,
         "回执未保存，请重新填写备注并提交。若仍失败，请联系发送人。",
-        "Your confirmation was not saved. Re-enter your note and submit again or contact the sender.")}</p>}
+        "Your confirmation was not saved. Please re-enter your note and submit again or contact the sender.")}</p>}
       <div className={`ack-confirm-panel ${alreadyConfirmed ? "confirmed" : "pending"}`}>
         <div>
           <span>{tr(lang, "伙伴回执", "Partner acknowledgement")}</span>
-          <strong>{alreadyConfirmed ? tr(lang, "华为后台已收到确认", "Huawei backend has received the confirmation") : tr(lang, "请先点击确认，后台将立即更新回执状态", "Please confirm first; the backend receipt status updates immediately")}</strong>
+          <strong>{alreadyConfirmed ? tr(lang, "感谢您确认收到项目信息", "Thank you for confirming receipt") : tr(lang, "烦请确认是否收到项目信息", "Please confirm receipt when convenient")}</strong>
           <p>{tr(lang, "确认后，推送记录会显示确认人、确认时间、SLA状态和对应机会包。", "After confirmation, the push record shows confirmer, confirmation time, SLA status and the related opportunity pack.")}</p>
         </div>
         {alreadyConfirmed ? <div className="ack-success-mini">
@@ -111,6 +111,10 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
                 <span>{solution.domain}</span><b>{solution.name}</b><small>{solution.role}</small>
               </div>)}</div>
             </section>
+            {item.projectContacts.length > 0 && <section className="ack-block contact">
+              <strong>{tr(lang,"项目联系人","Project contacts")}</strong>
+              {item.projectContacts.map(contact => <p key={contact}>{contact}</p>)}
+            </section>}
             {item.contact.procurementEntry && <section className="ack-block contact">
               <strong>{tr(lang,"采购入口","Procurement entry")}</strong><p>{item.contact.procurementEntry}</p>
             </section>}
@@ -121,7 +125,7 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
 
       {alreadyConfirmed ? <div className="ack-success-banner">
         <strong>{tr(lang, "伙伴协同已完成", "Partner collaboration completed")}</strong>
-        <span>{tr(lang, "华为团队已收到你的确认，回执与SLA状态已经同步更新。", "Huawei has received your confirmation; the receipt and SLA status are now synchronized.")}</span>
+        <span>{tr(lang, "华为团队已收到您的确认，回执与SLA状态已经同步更新。", "Huawei has received your confirmation; the receipt and SLA status are now synchronized.")}</span>
       </div> : <div className="ack-form">
         <button type="submit" form="partner-confirmation">{tr(lang, "确认收到线索", "Confirm receipt")}</button>
       </div>}

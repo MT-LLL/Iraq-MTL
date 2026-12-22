@@ -30,7 +30,7 @@ export function daysToBid(deadline: string, now: number) {
   return date / day - Math.floor((now + 3 * hour) / day);
 }
 
-function channel(item: Opportunity) {
+export function channel(item: Opportunity) {
   if (item.id.startsWith("MEED-")) return "meed";
   if (item.id.startsWith("TG-")) return "telegram";
   if (item.id.startsWith("IQGOV-")) return "government";
@@ -55,19 +55,22 @@ export function dispatchedOpportunityIds(
 
 // The industry slot identifies a route, not a person. Group visible names
 // across routes without exposing private recipient addresses to other users.
-function ownerLabel(task: LeadDistributionView) {
+function ownerLabel(task: Pick<LeadDistributionView, "assigneeName">) {
   return task.assigneeName.normalize("NFKC").trim().replace(/\s+/g, " ");
 }
 
-export function recipientFilterKey(task: LeadDistributionView) {
+export function recipientFilterKey(task: Pick<LeadDistributionView, "assigneeName">) {
   return ownerLabel(task).toLowerCase();
 }
 
-export function recipientOptions(tasks: LeadDistributionView[]) {
+// Historical test assignments stay in the audit trail, outside the person picker.
+const sampleAssignees = new Set(["lina haddad", "chen wei", "yousef nasser"]);
+
+export function recipientOptions(tasks: Pick<LeadDistributionView, "assigneeName">[]) {
   const options = new Map<string, string>();
   for (const task of tasks) {
     const key = recipientFilterKey(task);
-    if (key && !options.has(key)) options.set(key, ownerLabel(task));
+    if (key && !sampleAssignees.has(key) && !options.has(key)) options.set(key, ownerLabel(task));
   }
   return options;
 }
