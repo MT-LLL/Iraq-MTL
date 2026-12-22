@@ -1,71 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { usePartnerPage } from "./usePartnerPage";
 import { getPartnerReceipts } from "./actions";
-import type { ReceiptFilter, ReceiptPage, ReceiptQuery } from "./partner-receipts";
+import type { ReceiptFilter, ReceiptQuery } from "./partner-receipts";
 
-type Props = { lang: "zh" | "en" };
+type Props = { lang: "zh" | "en"; onLedger: (recipient: string) => void };
 const initial: ReceiptQuery = { search: "", status: "all", page: 1 };
 
-export function PartnerReceipts({ lang }: Props) {
+export function PartnerReceipts({ lang, onLedger }: Props) {
   const t = (zh: string, en: string) => lang === "zh" ? zh : en;
   const labels: Record<ReceiptFilter, string> = {
     all: t("全部记录", "All records"), pending: t("待打开", "Not opened"),
     opened: t("已打开待确认", "Opened, not confirmed"), confirmed: t("已确认", "Confirmed"),
     failed: t("发送失败", "Failed"), sending: t("发送中", "Sending"),
   };
-  const [query, setQuery] = useState(initial);
-  const [result, setResult] = useState<ReceiptPage>();
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const refresh = useRef<() => void>(() => {});
-  const formatter = new Intl.DateTimeFormat(lang === "zh" ? "zh-CN" : "en-GB", {
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
-  });
-  const display = (value: string | number) => {
-    const date = new Date(value);
-    return Number.isFinite(date.getTime()) ? formatter.format(date) : "—";
-  };
-
-  useEffect(() => {
-    let active = true;
-    let busy = false;
-    async function load() {
-      if (!active || busy || document.hidden) return;
-      busy = true;
-      setLoading(true);
-      try {
-        const page = await getPartnerReceipts(query);
-        if (!active) return;
-        setResult(page);
-        setFailed(false);
-      } catch {
-        if (active) setFailed(true);
-      } finally {
-        busy = false;
-        if (active) setLoading(false);
-      }
-    }
-    refresh.current = load;
-    const start = window.setTimeout(load, query.search ? 250 : 0);
-    const timer = window.setInterval(load, 30000);
-    document.addEventListener("visibilitychange", load);
-    window.addEventListener("focus", load);
-    return () => {
-      active = false;
-      window.clearTimeout(start);
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", load);
-      window.removeEventListener("focus", load);
-    };
-  }, [query]);
-
-  function change(next: Partial<ReceiptQuery>) {
-    setQuery({ ...query, page: 1, ...next });
-    setFailed(false);
-    setLoading(true);
-    setResult(undefined);
-  }
+  const { query, change, result, failed, loading, refresh, display } = usePartnerPage(lang, initial, getPartnerReceipts);
 
   return <section className="panel partner-receipts" aria-labelledby="receipt-heading">
     <header>
@@ -117,6 +66,9 @@ export function PartnerReceipts({ lang }: Props) {
             {row.state === "confirmed" ? <>
               <small>{t("反馈备注","Feedback")} · {row.acknowledgedBy && row.acknowledgedBy !== "partner-link" ? row.acknowledgedBy : t("通过回执链接","Via receipt link")}</small>
               <p className="receipt-note">{row.note || t("已确认，未填写备注","Confirmed without a note")}</p>
+              <button className="receipt-link" onClick={() => onLedger(row.recipient)}>
+                {t("查看该伙伴台账", "View partner register")} →
+              </button>
             </> : <small>{row.state === "failed" ? row.error || labels.failed : row.state === "sending" ? labels.sending : t("等待伙伴确认","Awaiting confirmation")}</small>}
           </div>
         </article>;

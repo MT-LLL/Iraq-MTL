@@ -384,23 +384,19 @@ test("routes industry-tagged leads to solution owners for confirmation", async (
   assert.match(styles, /\.dispatch-directory-grid/);
 });
 
-test("recommends opportunities by partner manager and partner fit", async () => {
-  const [consoleSource, dataSource, styles] = await Promise.all([
+test("partner collaboration links real receipts to the lock register without recommendations", async () => {
+  const [consoleSource, dataSource, receipts, ledger] = await Promise.all([
     read("../app/OpsConsole.tsx"),
     read("../app/data.ts"),
-    read("../app/globals.css"),
+    read("../app/PartnerReceipts.tsx"),
+    read("../app/PartnerLocks.tsx"),
   ]);
-
-  assert.match(consoleSource, /function partnerOpportunityScore/);
-  assert.match(consoleSource, /function productLineAnalysis/);
-  assert.match(consoleSource, /function operationStrategy/);
-  assert.match(consoleSource, /PARTNER MANAGER RECOMMENDER/);
-  assert.match(consoleSource, /产品线选项/);
-  assert.match(consoleSource, /项目打法/);
-  assert.match(consoleSource, /onPush\(\[rec\.item\]\)/);
+  assert.doesNotMatch(consoleSource, /PARTNER MANAGER RECOMMENDER|伙伴经理机会推荐|managerPartnerRecommendations/);
   assert.doesNotMatch(dataSource, /managerEmail: "[^"]+@/);
-  assert.match(styles, /\.recommendation-panel/);
-  assert.match(styles, /\.partner-recommend-card/);
+  assert.match(consoleSource, /<PartnerLocks/);
+  assert.match(receipts, /onLedger\(row\.recipient\)/);
+  assert.match(ledger, /getPartnerLocks/);
+  assert.match(ledger, /savePartnerLock/);
 });
 
 test("scheduled collection runs through the three collectors, not mock Worker events", async () => {

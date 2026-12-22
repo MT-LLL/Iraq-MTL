@@ -28,18 +28,8 @@ export type ReceiptPage = {
 
 const pageSize = 10;
 
-// Read only the fields needed by the internal history. Do not return live receipt
-// URLs, tokens, or the full opportunity catalogue on each refresh.
-export async function readPartnerReceipts(db: D1Database, input: ReceiptQuery): Promise<ReceiptPage> {
-  if (!receiptFilters.includes(input.status) || !Number.isSafeInteger(input.page) || input.page < 1)
-    throw new Error("INVALID_RECEIPT_QUERY");
-  const term = input.search.trim().slice(0, 160).toLowerCase();
-  const parameters = term ? [term, term, term, term] : [];
-  const filter = term ? `AND (instr(lower(j.recipient), ?) OR EXISTS (
-    SELECT 1 FROM json_each(CASE WHEN json_valid(j.opportunity_ids) THEN j.opportunity_ids ELSE '[]' END) p
-    LEFT JOIN opportunities o ON o.id=p.value
-    WHERE instr(lower(p.value), ?) OR instr(lower(o.title), ?) OR instr(lower(o.title_en), ?)))` : "";
-  const query = `WITH jobs AS (
+export function receiptQuery(filter = "") {
+  return `WITH jobs AS (
     SELECT j.id, j.actor_id, j.recipient, j.channel, j.created_at, j.status,
       CASE WHEN json_valid(j.opportunity_ids) THEN j.opportunity_ids ELSE '[]' END ids,
       CASE WHEN json_valid(j.metadata) THEN j.metadata ELSE '{}' END meta
@@ -54,6 +44,20 @@ export async function readPartnerReceipts(db: D1Database, input: ReceiptQuery): 
         WHEN status='sending' THEN 'sending' ELSE 'pending' END state
     FROM jobs
   )`;
+}
+
+// Read only the fields needed by the internal history. Do not return live receipt
+// URLs, tokens, or the full opportunity catalogue on each refresh.
+export async function readPartnerReceipts(db: D1Database, input: ReceiptQuery): Promise<ReceiptPage> {
+  if (!receiptFilters.includes(input.status) || !Number.isSafeInteger(input.page) || input.page < 1)
+    throw new Error("INVALID_RECEIPT_QUERY");
+  const term = input.search.trim().slice(0, 160).toLowerCase();
+  const parameters = term ? [term, term, term, term] : [];
+  const filter = term ? `AND (instr(lower(j.recipient), ?) OR EXISTS (
+    SELECT 1 FROM json_each(CASE WHEN json_valid(j.opportunity_ids) THEN j.opportunity_ids ELSE '[]' END) p
+    LEFT JOIN opportunities o ON o.id=p.value
+    WHERE instr(lower(p.value), ?) OR instr(lower(o.title), ?) OR instr(lower(o.title_en), ?)))` : "";
+  const query = receiptQuery(filter);
   const groups = await db.prepare(query + " SELECT state, count(*) n FROM receipts GROUP BY state")
     .bind(...parameters).all<{ state: State; n: number }>();
   const counts = { all: 0, pending: 0, opened: 0, confirmed: 0, failed: 0, sending: 0 };

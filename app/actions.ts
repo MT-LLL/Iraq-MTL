@@ -9,6 +9,7 @@ import { withoutMeedLinks } from "./publication";
 import { renderReport } from "./report-render";
 import { internalPartnerDirectory } from "./internal-resources";
 import { receiptOrigin } from "./receipt-url";
+import { readLockLedger, writePartnerLock, type LockQuery, type LockEdit } from "./partner-locks";
 import { readPartnerReceipts, type ReceiptQuery } from "./partner-receipts";
 import { partnerBrief, partnerSafeOpportunities } from "./partner-brief";
 export type { WeeklyReportSnapshot } from "./reports";
@@ -820,6 +821,9 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     "lead.distributed": { text: "发起机会协同分发", tone: "violet" },
     "opportunity.partner.authorize": { text: "核准机会伙伴外发", tone: "green" },
     "opportunity.partner.revoke": { text: "撤销机会伙伴外发", tone: "coral" },
+    "partner_lock.start": { text: "建立了伙伴互锁", tone: "green" },
+    "partner_lock.progress": { text: "更新了伙伴互锁进展", tone: "cyan" },
+    "partner_lock.close": { text: "结束了伙伴互锁", tone: "coral" },
     "push.opened": { text: "打开了伙伴回执页", tone: "cyan" },
     "push.acknowledged": { text: "已确认接收并开始跟进", tone: "green" },
     "push.sent": { text: "完成伙伴推送", tone: "cyan" },
@@ -1042,10 +1046,25 @@ export async function getPushJobs(catalogOverride?: Opportunity[]) {
   }));
 }
 
-export async function getPartnerReceipts(input: ReceiptQuery) {
+async function requireInternalUser() {
   const { profile } = await currentIdentity();
   if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_"))
     throw new Error("FORBIDDEN");
+  return profile;
+}
+
+export async function getPartnerLocks(input: LockQuery) {
+  await requireInternalUser();
+  return readLockLedger(env.DB, input);
+}
+
+export async function savePartnerLock(input: LockEdit) {
+  const profile = await requireInternalUser();
+  return writePartnerLock(env.DB, profile.id, input);
+}
+
+export async function getPartnerReceipts(input: ReceiptQuery) {
+  await requireInternalUser();
   return readPartnerReceipts(env.DB, input);
 }
 

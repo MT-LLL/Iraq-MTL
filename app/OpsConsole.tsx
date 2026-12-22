@@ -8,6 +8,7 @@ import { addedRange, allDates, baghdadDate, matchesAddedDate, type AddedFilter }
 import { RadarDateFilter } from "./RadarDateFilter";
 import { withoutMeedLinks } from "./publication";
 import { parseEmailRecipients } from "./email-recipients";
+import { PartnerLocks } from "./PartnerLocks";
 import { PartnerReceipts } from "./PartnerReceipts";
 import { PartnerSharing, sharingStatus } from "./PartnerSharing";
 import { OpportunityTabs, type OpportunityTab } from "./OpportunityTabs";
@@ -669,7 +670,7 @@ function CommandView({ lang, controls, openFollowUp, tasks, now, dispatch, queue
       <section className="panel sector-panel"><div className="panel-head"><div><span className="section-kicker">SOLUTION FIT</span><h2>{tr(lang,"行业机会分布","Opportunity distribution by sector")}</h2></div></div><div className="sector-list">
         {sectorRows.map(row => <div key={row.zh}><span><strong>{lang === "zh" ? row.zh : row.en}</strong><small>{lang === "zh" ? row.zhSolutions : row.enSolutions}</small></span><i><b style={{width:`${row.heat}%`}}></b></i><em>{row.count} {tr(lang,"项","items")}</em></div>)}
       </div></section>
-      <section className="panel activity-panel"><div className="panel-head"><div><span className="section-kicker">LIVE FEED</span><h2>{tr(lang,"协同动态","Collaboration feed")}</h2></div><button onClick={showReceipts}>{tr(lang,"伙伴回执","Partner receipts")} →</button></div><div className="activity-list">{collaborationActivity.length ? collaborationActivity.map(item => <div key={item.id}><i className={item.tone}></i><p><strong>{item.actor}</strong><span>{lang === "zh" ? item.action : item.action.replace("新增了机会记录","created an opportunity").replace("将机会移入暂不跟踪","archived an opportunity").replace("恢复机会跟踪","restored opportunity tracking").replace("发起机会协同分发","started opportunity collaboration").replace("打开了伙伴回执页","opened the receipt link").replace("已确认接收并开始跟进","confirmed receipt and started follow-up").replace("完成伙伴推送","sent partner push").replace("伙伴推送失败，需检查","partner push failed").replace("完成一次数据源扫描","completed a source scan")}</span><small>{new Date(item.time).toLocaleString(lang === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small></p></div>) : <p className="activity-empty">{tr(lang,"暂无真实协同事件；发生机会新增、归档、分发或推送后将自动显示。","No collaboration events yet. New opportunities, archiving, distributions and pushes will appear here automatically.")}</p>}</div></section>
+      <section className="panel activity-panel"><div className="panel-head"><div><span className="section-kicker">LIVE FEED</span><h2>{tr(lang,"协同动态","Collaboration feed")}</h2></div><button onClick={showReceipts}>{tr(lang,"伙伴回执","Partner receipts")} →</button></div><div className="activity-list">{collaborationActivity.length ? collaborationActivity.map(item => <div key={item.id}><i className={item.tone}></i><p><strong>{item.actor}</strong><span>{lang === "zh" ? item.action : item.action.replace("新增了机会记录","created an opportunity").replace("将机会移入暂不跟踪","archived an opportunity").replace("恢复机会跟踪","restored opportunity tracking").replace("发起机会协同分发","started opportunity collaboration").replace("建立了伙伴互锁","created a partner lock").replace("更新了伙伴互锁进展","updated partner progress").replace("结束了伙伴互锁","closed a partner lock").replace("打开了伙伴回执页","opened the receipt link").replace("已确认接收并开始跟进","confirmed receipt and started follow-up").replace("完成伙伴推送","sent partner push").replace("伙伴推送失败，需检查","partner push failed").replace("完成一次数据源扫描","completed a source scan")}</span><small>{new Date(item.time).toLocaleString(lang === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small></p></div>) : <p className="activity-empty">{tr(lang,"暂无真实协同事件；发生机会新增、归档、分发或推送后将自动显示。","No collaboration events yet. New opportunities, archiving, distributions and pushes will appear here automatically.")}</p>}</div></section>
     </div>
   </>;
 }
@@ -753,56 +754,31 @@ function UpdatesView({ lang, scanRuns }: { lang: Lang; scanRuns: SourceScanRunVi
   </div>;
 }
 
-function partnerOpportunityScore(partner: PartnerDirectoryEntry, item: Opportunity) {
-  const countryScore = partner.country === item.country ? 32 : 8;
-  const tierScore = partner.tier === "核心" ? 18 : partner.tier === "优选" ? 14 : 10;
-  const priorityScore = item.priority === "P0" ? 22 : item.priority === "P1" ? 18 : item.priority === "P2" ? 10 : 4;
-  const partnerHistory = item.partner === partner.name ? 16 : item.partner ? 5 : 10;
-  const fitScore = Math.round(item.solutions.reduce((sum, solution) => sum + solution.fit, 0) / Math.max(1, item.solutions.length) / 5);
-  return Math.min(100, countryScore + tierScore + priorityScore + partnerHistory + fitScore);
-}
-
-function productLineAnalysis(item: Opportunity) {
-  return item.solutions.slice(0, 3).map(solution => `${solution.domain}：${solution.name}(${solution.fit}%)`).join("；");
-}
-
-function operationStrategy(partner: PartnerDirectoryEntry, item: Opportunity) {
-  const route = item.country === partner.country ? "本地伙伴先触达业主/顾问，华为同步拉通产品线" : "由伙伴经理判断是否跨国协同，优先补本地交付资源";
-  const work = item.priority === "P0" ? "P0打法：7天内确认客户入口、预算、技术边界和竞争名单，30天内形成联合方案与投标Go/No-Go。" : "培育打法：先拿TOR/BOQ或公开招标文件，拆ICT工作包，再决定是否伙伴互锁。";
-  return `${route}；${work}`;
-}
-
-function managerPartnerRecommendations(items: Opportunity[], partnerDirectory: PartnerDirectoryEntry[]) {
-  return partnerDirectory.map(partner => {
-    const recommendations = items
-      .map(item => ({ item, score: partnerOpportunityScore(partner, item) }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 3)
-      .map(({ item, score }) => ({
-        item,
-        score,
-        reason: `${partner.country === item.country ? "国家匹配" : "跨国可协同"} · ${partner.tier}伙伴 · ${item.priority}/${item.score}分 · ${item.participation}参与空间`,
-        productLines: productLineAnalysis(item),
-        strategy: operationStrategy(partner, item),
-      }));
-    return { partner, recommendations };
-  });
-}
-
-function PartnersView({ lang, items, onToast, onPush }: { lang: Lang; items: Opportunity[]; onToast: (message: string) => void; onPush: (items: Opportunity[]) => void }) {
-  const locked = items.filter(item => item.partner);
-  const directory = useContext(PartnerDirectoryContext);
-  const recommendations = managerPartnerRecommendations(items, directory);
-  return <div className="workspace-view"><div className="view-intro"><div><span className="section-kicker">PARTNER COLLABORATION</span><h1>{tr(lang,"伙伴协同","Partner Collaboration")}</h1><p>{tr(lang,"查看推送进度、确认时间和伙伴反馈。","Review delivery status, confirmations and partner notes.")}</p></div></div>
-    <PartnerReceipts lang={lang}/>
-    <section className="panel recommendation-panel"><div className="panel-head"><div><span className="section-kicker">PARTNER MANAGER RECOMMENDER</span><h2>{tr(lang,"伙伴经理机会推荐","Partner-manager opportunity recommendations")}</h2><span>{tr(lang,"按伙伴国家、等级、互锁历史、机会优先级和产品线契合度自动推荐。","Recommended by partner country, tier, lock history, opportunity priority and product-line fit.")}</span></div><em className="status active">{recommendations.length} {tr(lang,"家伙伴","partners")}</em></div>
-      <div className="recommendation-grid">{recommendations.map(group => <article className="partner-recommend-card" key={group.partner.id}><div className="recommend-head"><span className="avatar">{group.partner.managerInitials}</span><div><strong>{group.partner.manager}</strong><small>{group.partner.managerEmail}</small></div><em>{localTerm(lang,group.partner.country)} · {localTerm(lang,group.partner.tier)}</em></div><h3>{group.partner.name}</h3>
-        <div className="recommend-list">{group.recommendations.map(rec => <div className="recommend-item" key={rec.item.id}><div><span className={`priority-pill ${priorityClass[rec.item.priority]}`}>{rec.item.priority}</span><strong>{lang==="zh"?rec.item.title:rec.item.titleEn}</strong><small>{rec.reason}</small></div><div className="recommend-score"><b>{rec.score}</b><span>{tr(lang,"推荐分","fit")}</span></div><p><b>{tr(lang,"产品线选项：","Product lines:")}</b>{rec.productLines}</p><p><b>{tr(lang,"项目打法：","Engagement play:")}</b>{rec.strategy}</p><div className="recommend-actions"><button onClick={()=>onPush([rec.item])}>↗ {tr(lang,"推送伙伴","Push")}</button><button onClick={()=>onToast(tr(lang,`已为${group.partner.name}生成${rec.item.id}跟进任务`,`Follow-up task created for ${group.partner.name} / ${rec.item.id}`))}>⇄ {tr(lang,"生成跟进","Create follow-up")}</button></div></div>)}</div>
-      </article>)}</div>
-    </section>
-    <section className="panel table-panel"><div className="panel-head"><div><h2>伙伴互锁台账</h2><span>每30天需更新一次有效进展</span></div><div className="table-tools"><button>筛选</button><button>导出</button></div></div>
-      <div className="partner-table"><div className="table-header"><span>机会 / 工作包</span><span>伙伴</span><span>华为 Owner</span><span>最近进展</span><span>有效期</span><span>状态</span></div>{locked.map((item,index) => <div className="table-row" key={item.id}><span><strong>{item.title}</strong><small>{item.id} · {item.solutions[0].domain}</small></span><span><strong>{item.partner}</strong><small>{item.country}</small></span><span><span className="person"><i>{item.ownerInitials}</i>{item.owner}</span></span><span><strong>{index === 0 ? '8月12日' : index === 1 ? '8月5日' : '7月28日'}</strong><small>{index === 2 ? '16天后提醒' : '进展正常'}</small></span><span><strong>{item.lockUntil}</strong><small>非独家</small></span><span><em className={index === 2 ? 'status review' : 'status active'}>{index === 2 ? '待复核' : '培育中'}</em></span></div>)}</div>
-    </section>
+function PartnersView({ lang, tracking }: { lang: Lang; tracking: Map<string, OpportunityTrackingView> }) {
+  const [ledger, setLedger] = useState<string | null>(null);
+  const switcher = useRef<HTMLDivElement>(null);
+  function showPartner(recipient: string) {
+    setLedger(recipient);
+    switcher.current?.scrollIntoView({ block: "start" });
+  }
+  const receipts = tr(lang,"伙伴推送与回执","Partner deliveries and feedback");
+  const locks = tr(lang,"伙伴互锁台账","Partner lock register");
+  return <div className="workspace-view">
+    <div className="view-intro"><div>
+      <span className="section-kicker">PARTNER COLLABORATION</span>
+      <h1>{tr(lang,"伙伴协同","Partner Collaboration")}</h1>
+      <p>{tr(lang,"查看伙伴回执，确认合作范围，跟进项目进展。","Review feedback, agree on scope and track progress.")}</p>
+    </div></div>
+    <div className="partner-switch" ref={switcher}>
+      <button aria-pressed={ledger === null} onClick={() => setLedger(null)}>{receipts}</button>
+      <button aria-pressed={ledger !== null} onClick={() => setLedger("")}>{locks}</button>
+    </div>
+    {ledger === null ? <PartnerReceipts lang={lang} onLedger={showPartner}/>
+      : <PartnerLocks key={ledger} lang={lang} recipient={ledger}
+          outcome={id => {
+            const row = tracking.get(id);
+            return row?.status === "eplus" && <EPlusOutcomeTag lang={lang} outcome={row.eplus?.outcome}/>;
+          }}/>}
   </div>;
 }
 
@@ -2138,7 +2114,7 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
         {canInternal && view==='updates'&&<UpdatesView lang={lang} scanRuns={sourceScanRuns}/>}
         {MTL_LIBRARY_ENABLED && canInternal && view==='mtl'&&<MtlContentView lang={lang} assets={mtlAssets} opportunities={allOpportunities} onCreate={rows=>setMtlAssets(current=>[...rows,...current])} onToast={showToast} onOpenPush={pushHighPriority}/>}
         {canInternal && view==='dispatch'&&!missingSections.includes("lead-distributions")&&<DispatchView owners={dispatchOwners} back={()=>{scrollTarget.current="follow-up";setDispatchTarget("");setView("command")}} lang={lang} now={now} target={dispatchTarget} clear={()=>setDispatchTarget("")} queue={leadDistributions} onRespond={respondDistribution}/>}
-        {canInternal && view==='partners'&&<PartnersView lang={lang} items={activeOpportunities} onToast={showToast} onPush={pushItems}/>}
+        {canInternal && view==='partners'&&<PartnersView lang={lang} tracking={trackingById}/>}
         {canInternal && view==='email'&&<EmailPushView lang={lang} items={activeOpportunities} canInternal={canInternal} deliveryStatus={deliveryStatus} pushJobs={pushJobs} onConfigure={()=>setSettingsOpen(true)} onSend={sendEmailPackage}/>}
         {view==='approvals'&&<ApprovalsView lang={lang} queue={pendingAccounts} onQueueChange={setPendingAccounts} onRefresh={refreshApprovals} refreshing={refreshingApprovals} onToast={showToast}/>}
         {canInternal && view==='imports'&&<ImportsView lang={lang} scanRuns={sourceScanRuns} onRefreshScans={refreshScanHistory} onManualImport={()=>setManualImportOpen(true)} onTemplateExport={openExport}/>}
