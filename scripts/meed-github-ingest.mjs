@@ -1,3 +1,4 @@
+import { submitIngest } from "./submit-ingest.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -445,20 +446,8 @@ async function postPayload(payload) {
     headers["CF-Access-Client-Id"] = process.env.CF_ACCESS_CLIENT_ID;
     headers["CF-Access-Client-Secret"] = process.env.CF_ACCESS_CLIENT_SECRET;
   }
-  const response = await fetch(ingestEndpoint, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(payload),
-  });
-  const body = await response.text();
-  const isCloudflareAccess = /Cloudflare Access|cdn-cgi\/access|Log in to .*Cloudflare Workers/i.test(body);
-  if (isCloudflareAccess) {
-    throw new Error(`Ingest API returned ${response.status}: Cloudflare Access blocked the GitHub Action. Add CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET service-token secrets, or exclude /api/meed-ingest from Access.`);
-  }
-  if (!response.ok) {
-    throw new Error(`Ingest API returned ${response.status}: ${body.slice(0, 1200)}`);
-  }
-  console.log(body);
+  const result = await submitIngest(ingestEndpoint, headers, payload);
+  console.log(JSON.stringify({runId:result.runId,status:result.status,inserted:result.inserted,updated:result.updated,skipped:result.skipped}));
 }
 
 async function fillFirstVisible(page, candidates, value, fieldName) {
@@ -658,7 +647,7 @@ async function main() {
       source: "MEED Projects GitHub Actions",
       searchUrl: projectSearchUrl,
       contactSearchUrl: contactSearchUrl || null,
-      status: "completed",
+      status: (contactStats.enabled && contactStats.warning) || milestoneStats.warning ? "partial" : "completed",
       stats: { ...statsFrom(records, promoted), milestones: milestoneStats, contacts: contactStats },
       records: promoted,
     };

@@ -1,4 +1,3 @@
-import { meedContactDirectory } from "./meed-contacts";
 import { autoReleaseUpdate } from "./generated-release-note";
 
 export type Priority = "P0" | "P1" | "P2" | "WATCH";
@@ -19,7 +18,7 @@ export type PartnerDirectoryEntry = {
 export type IndustryDispatchOwner = {
   id: string;
   industry: string;
-  role: "solution_manager" | "system_minister";
+  role: "solution_manager";
   roleLabel: string;
   name: string;
   email: string;
@@ -176,11 +175,11 @@ export const huaweiOfficialSolutionCatalog: HuaweiOfficialSolutionCatalogItem[] 
 ];
 
 export const partnerDirectory: PartnerDirectoryEntry[] = [
-  { id: "PT-IQ-001", name: "Mesopotamia Digital Systems", country: "伊拉克", email: "opportunities@mds.example", phone: "+964 770 000 4101", tier: "核心", manager: "李辉", managerInitials: "LH", managerEmail: "lihui302@huawei.com" },
-  { id: "PT-IQ-002", name: "Baghdad Technology Systems", country: "伊拉克", email: "bid@bts.example", phone: "+964 780 000 2732", tier: "优选", manager: "李辉", managerInitials: "LH", managerEmail: "lihui302@huawei.com" },
-  { id: "PT-IQ-003", name: "Tigris Smart Infrastructure", country: "伊拉克", email: "sales@tigris-si.example", phone: "+964 750 000 6854", tier: "认证", manager: "李辉", managerInitials: "LH", managerEmail: "lihui302@huawei.com" },
-  { id: "PT-LB-001", name: "Levant Smart Systems", country: "黎巴嫩", email: "opportunity@levant-smart.example", phone: "+961 70 000 392", tier: "优选", manager: "李辉", managerInitials: "LH", managerEmail: "lihui302@huawei.com" },
-  { id: "PT-JO-001", name: "Jordan Digital Alliance", country: "约旦", email: "partner@jda.example", phone: "+962 79 000 8421", tier: "认证", manager: "李辉", managerInitials: "LH", managerEmail: "lihui302@huawei.com" },
+  { id: "PT-IQ-001", name: "Mesopotamia Digital Systems", country: "伊拉克", email: "opportunities@mds.example", phone: "+964 770 000 4101", tier: "核心", manager: "待配置 / Unassigned", managerInitials: "—", managerEmail: "" },
+  { id: "PT-IQ-002", name: "Baghdad Technology Systems", country: "伊拉克", email: "bid@bts.example", phone: "+964 780 000 2732", tier: "优选", manager: "待配置 / Unassigned", managerInitials: "—", managerEmail: "" },
+  { id: "PT-IQ-003", name: "Tigris Smart Infrastructure", country: "伊拉克", email: "sales@tigris-si.example", phone: "+964 750 000 6854", tier: "认证", manager: "待配置 / Unassigned", managerInitials: "—", managerEmail: "" },
+  { id: "PT-LB-001", name: "Levant Smart Systems", country: "黎巴嫩", email: "opportunity@levant-smart.example", phone: "+961 70 000 392", tier: "优选", manager: "待配置 / Unassigned", managerInitials: "—", managerEmail: "" },
+  { id: "PT-JO-001", name: "Jordan Digital Alliance", country: "约旦", email: "partner@jda.example", phone: "+962 79 000 8421", tier: "认证", manager: "待配置 / Unassigned", managerInitials: "—", managerEmail: "" },
 ];
 
 export const marketingContentLibrary: MarketingContent[] = [
@@ -193,7 +192,7 @@ export const marketingContentLibrary: MarketingContent[] = [
     industry: "政府 / 油气 / 电力 / 交通",
     audience: "partner",
     status: "ready",
-    owner: "赵文君",
+    owner: "MSSD Marketing Team",
     source: "机会雷达自动生成",
     updated: "2026-09-05",
     summary: "面向伙伴输出脱敏后的重点机会摘要、公开里程碑、采购入口、方案方向和7天反馈动作。",
@@ -259,26 +258,16 @@ export const marketingContentLibrary: MarketingContent[] = [
 ];
 
 export const industryDispatchDirectory: IndustryDispatchOwner[] = [
-  { id: "DISP-EDU-SM", industry: "Education", role: "solution_manager", roleLabel: "教育解决方案经理", name: "Hana Farah", email: "education.solution@huawei.example", phone: "+962 79 120 1001", coverage: "校园网、智慧教室、云与存储", slaHours: 24 },
-  { id: "DISP-EDU-MIN", industry: "Education", role: "system_minister", roleLabel: "教育系统部长", name: "Liu Yang", email: "education.system@huawei.example", phone: "+962 79 120 1002", coverage: "教育行业重点客户与资源协调", slaHours: 48 },
+  { id: "DISP-EDU-SM", industry: "Education", role: "solution_manager", roleLabel: "教育解决方案经理", name: "LIHUI", email: "", phone: "", coverage: "校园网、智慧教室、云与存储", slaHours: 24 },
   { id: "DISP-ELEC-SM", industry: "Electricity", role: "solution_manager", roleLabel: "电力解决方案经理", name: "Yousef Nasser", email: "power.solution@huawei.example", phone: "+962 79 120 0301", coverage: "电网、变电站、光伏、储能、数字能源", slaHours: 24 },
-  { id: "DISP-ELEC-MIN", industry: "Electricity", role: "system_minister", roleLabel: "电力系统部长", name: "Wang Min", email: "power.system@huawei.example", phone: "+962 79 120 0302", coverage: "能源行业资源与重点项目牵引", slaHours: 48 },
   { id: "DISP-GOV-SM", industry: "Government Sector", role: "solution_manager", roleLabel: "政府解决方案经理", name: "Lina Haddad", email: "gov.solution@huawei.example", phone: "+964 770 120 0101", coverage: "内政、公共安全、电子政务、数据中心", slaHours: 24 },
-  { id: "DISP-GOV-MIN", industry: "Government Sector", role: "system_minister", roleLabel: "政府系统部长", name: "Chen Wei", email: "gov.system@huawei.example", phone: "+964 770 120 0102", coverage: "重大政企机会复核与资源协调", slaHours: 48 },
   { id: "DISP-HEALTH-SM", industry: "Healthcare", role: "solution_manager", roleLabel: "医疗解决方案经理", name: "Sara Al-Hadidi", email: "health.solution@huawei.example", phone: "+962 79 120 0801", coverage: "医院园区、医疗云、数据存储、协作", slaHours: 24 },
-  { id: "DISP-HEALTH-MIN", industry: "Healthcare", role: "system_minister", roleLabel: "医疗系统部长", name: "Zhou Ning", email: "health.system@huawei.example", phone: "+962 79 120 0802", coverage: "医疗行业重点项目复核与资源协调", slaHours: 48 },
   { id: "DISP-MECH-SM", industry: "Machinery & Electronic", role: "solution_manager", roleLabel: "机械电子解决方案经理", name: "George Haddad", email: "machinery-electronic.solution@huawei.example", phone: "+961 70 120 1201", coverage: "制造、园区、工业网络、边缘计算、ICT设备类采购", slaHours: 24 },
-  { id: "DISP-MECH-MIN", industry: "Machinery & Electronic", role: "system_minister", roleLabel: "机械电子系统部长", name: "Gao Feng", email: "machinery-electronic.system@huawei.example", phone: "+961 70 120 1202", coverage: "制造与电子行业资源协调", slaHours: 48 },
-  { id: "DISP-OIL-SM", industry: "Oil & Gas", role: "solution_manager", roleLabel: "油气解决方案经理", name: "Khalaf Al Sabah", email: "oilgas.solution@huawei.example", phone: "+964 780 120 0401", coverage: "油田专网、园区网络、边缘DC、视频与运维", slaHours: 24 },
-  { id: "DISP-OIL-MIN", industry: "Oil & Gas", role: "system_minister", roleLabel: "油气系统部长", name: "Li Jian", email: "oilgas.system@huawei.example", phone: "+964 780 120 0402", coverage: "油气行业客户群与EPC进入路径", slaHours: 48 },
+  { id: "DISP-OIL-SM", industry: "Oil & Gas", role: "solution_manager", roleLabel: "油气解决方案经理", name: "Oil & Gas Solutions", email: "oilgas.solution@huawei.example", phone: "+964 780 120 0401", coverage: "油田专网、园区网络、边缘DC、视频与运维", slaHours: 24 },
   { id: "DISP-RAIL-SM", industry: "Railway", role: "solution_manager", roleLabel: "铁路解决方案经理", name: "Ahmed Al-Samarrai", email: "railway.solution@huawei.example", phone: "+964 770 120 0601", coverage: "轨交通信、承载网络、站点云与运维", slaHours: 24 },
-  { id: "DISP-RAIL-MIN", industry: "Railway", role: "system_minister", roleLabel: "铁路系统部长", name: "Sun Hao", email: "railway.system@huawei.example", phone: "+964 770 120 0602", coverage: "铁路行业经营与跨产品资源协调", slaHours: 48 },
   { id: "DISP-RETAIL-SM", industry: "Retail & Wholesale", role: "solution_manager", roleLabel: "零售批发解决方案经理", name: "Nour Mansour", email: "retail-wholesale.solution@huawei.example", phone: "+962 79 120 0901", coverage: "零售、批发、商业园区、办公协作", slaHours: 24 },
-  { id: "DISP-RETAIL-MIN", industry: "Retail & Wholesale", role: "system_minister", roleLabel: "零售批发系统部长", name: "Zhao Lin", email: "retail-wholesale.system@huawei.example", phone: "+962 79 120 0902", coverage: "商业行业重点机会确认", slaHours: 48 },
   { id: "DISP-ROAD-SM", industry: "Road", role: "solution_manager", roleLabel: "道路交通解决方案经理", name: "Omar Kareem", email: "road.solution@huawei.example", phone: "+964 770 120 0603", coverage: "道路、智慧交通、城市交通控制中心", slaHours: 24 },
-  { id: "DISP-ROAD-MIN", industry: "Road", role: "system_minister", roleLabel: "道路交通系统部长", name: "Zhang Rui", email: "road.system@huawei.example", phone: "+964 770 120 0604", coverage: "道路交通行业资源协调", slaHours: 48 },
   { id: "DISP-WATER-TRANSPORT-SM", industry: "Water Transport", role: "solution_manager", roleLabel: "水运解决方案经理", name: "Ali Al-Mousawi", email: "water-transport.solution@huawei.example", phone: "+964 780 120 1101", coverage: "港口、航运、水运枢纽、园区网络", slaHours: 24 },
-  { id: "DISP-WATER-TRANSPORT-MIN", industry: "Water Transport", role: "system_minister", roleLabel: "水运系统部长", name: "Maya Khoury", email: "water-transport.system@huawei.example", phone: "+961 70 120 1102", coverage: "水运行业重点项目复核", slaHours: 48 },
 ];
 
 export type BilingualAnalysisText = {
@@ -311,9 +300,12 @@ export type SavedOpportunityAnalysis = {
 
 export type Opportunity = {
   id: string;
+  addedOn?: string;
   title: string;
   titleEn: string;
   country: Country;
+  partnerShareable?: boolean;
+  partnerReview?: { verified: boolean; licensed: boolean; version: number; sourceTerms: string };
   city: string;
   industry: string;
   stage: string;
@@ -1044,9 +1036,7 @@ const officialContactsFor = (item: Opportunity) => {
 };
 
 const attachContacts = (item: Opportunity): Opportunity => {
-  const meedContacts = meedContactDirectory[item.id as keyof typeof meedContactDirectory] as readonly OpportunityContact[] | undefined;
-  const officialContacts = officialContactsFor(item);
-  const contacts = [...(meedContacts ?? []), ...officialContacts];
+  const contacts = officialContactsFor(item);
   return contacts.length ? { ...item, contacts } : item;
 };
 
@@ -1336,8 +1326,44 @@ export const meedLatestIngestion = {
   ],
 };
 
+// Keep the milestone independent of the build-specific commit and refresh history.
+export const releaseV2: ReleaseUpdate = {
+  id: "V2.0",
+  period: "大版本更新",
+  periodEn: "Major release",
+  title: "从机会发现到伙伴跟进与赢单归档",
+  titleEn: "From opportunity discovery to partner follow-up and deal outcomes",
+  publishedAt: "2026-12-22",
+  dataSource: "MTL 平台版本记录",
+  dataSourceEn: "MTL release history",
+  status: "published",
+  stats: [],
+  highlights: [
+    "机会雷达可按首次入库日期筛选。转入 ePlus 归档后，可标记待确认、已赢单或未赢单。",
+    "经营总览可按分发状态查看项目，分发前可修改接收人的姓名、邮箱和电话。",
+    "伙伴推送支持直接填写邮箱、核验外发许可并查看回执。确认后可按项目建立互锁，记录工作包和跟进进展。",
+  ],
+  highlightsEn: [
+    "Filter the radar by date added. Mark archived ePlus opportunities as pending, won or lost.",
+    "Open projects by dispatch status and edit the recipient’s name, email and phone before sending.",
+    "Enter a partner email, verify sharing rights and view feedback. Confirmed projects can be linked to a work package and progress history.",
+  ],
+  keyOpportunities: [],
+  platformUpdates: [
+    "修复 Response 模板导出，支持分批下载。伙伴邮件和内部周报不再展示 MEED 原始链接。",
+    "改进采集重试和 AI 分析保存，扩展页面宽度，增加大字模式和更清晰的详情页签。",
+  ],
+  platformUpdatesEn: [
+    "Response exports support batch downloads. Partner emails and internal weekly reports omit original MEED links.",
+    "Improved ingestion retries and AI analysis storage. Wider layouts, larger text and clearer detail tabs improve readability.",
+  ],
+  nextActions: [],
+  nextActionsEn: [],
+};
+
 export const releaseUpdateLog: ReleaseUpdate[] = [
   autoReleaseUpdate,
+  releaseV2,
   {
     id: "ISSUE-2026-W37-ACCESS",
     period: "第37周 · 2026-09-10",
@@ -1467,7 +1493,7 @@ export const releaseUpdateLog: ReleaseUpdate[] = [
     ],
     platformUpdates: [
       "新增邮件推送记录、SLA状态和伙伴确认入口。",
-      "新增行业标签自动分发到解决方案经理/系统部长。",
+      "按行业标签自动匹配解决方案经理。",
       "新增华为官方产品方案目录匹配规则。",
     ],
     platformUpdatesEn: [

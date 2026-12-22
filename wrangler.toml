@@ -3,6 +3,9 @@ main = "dist/server/index.js"
 compatibility_date = "2026-05-15"
 compatibility_flags = ["nodejs_compat"]
 
+# Preserve the administrator allowlist managed in Cloudflare.
+keep_vars = true
+
 [assets]
 directory = "dist/client"
 binding = "ASSETS"
@@ -15,7 +18,6 @@ crons = ["0 4 * * 1"]
 
 [vars]
 MSSD_SITE_URL = "https://iraq-mtl.lihui9329.workers.dev/"
-MSSD_ADMIN_EMAILS = "lihui302@huawei.com,shenqixin@huawei.com,chupeijia@huawei.com,mengyuqian@huawei.com"
 MOONSHOT_MODEL = "kimi-k2.6"
 MOONSHOT_API_BASE_URL = "https://api.moonshot.cn/v1"
 ZHIPU_MODEL = "glm-5.3"

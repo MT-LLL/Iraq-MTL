@@ -12,6 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: "伊拉克代表处面向伙伴MTL营销作战平台 | Iraq Partner MTL Marketing War-room",
     description,
+    generator: "Iraq MTL V2.0",
     icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
     openGraph: {
       title: "伊拉克代表处面向伙伴MTL营销作战平台 | Iraq Partner MTL Marketing War-room",

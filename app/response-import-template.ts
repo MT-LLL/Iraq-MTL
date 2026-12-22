@@ -1,3 +1,4 @@
+import { responseTemplateSha256 } from "./response-template-version";
 import type { Opportunity } from "./data";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
@@ -19,7 +20,7 @@ export type ResponseTemplateContext = {
 
 export const MAX_RESPONSE_TEMPLATE_ROWS = 499;
 export const FIXED_RESPONSE_TACTIC_CODE = "01MEAIQ26A6M01O";
-const RESPONSE_TEMPLATE_WORKBOOK_URL = "/templates/response-import-template-202605.xlsx";
+const RESPONSE_TEMPLATE_WORKBOOK_URL = "/api/response-template";
 
 export const responseTemplateHeaders = [
   "Last Name",
@@ -196,16 +197,6 @@ const countryRegion: Record<string, string> = {
 
 const CJK_TEXT = /[\u3400-\u9fff]/;
 
-const englishSourceNames: Array<[RegExp, string]> = [
-  [/MEED Projects/i, "MEED Projects"],
-  [/Jordan JONEPS|JONEPS/i, "Jordan JONEPS"],
-  [/South Refineries|SRC/i, "Iraq South Refineries Company"],
-  [/Ministry of Energy and Mineral Resources|MEMR/i, "Jordan Ministry of Energy and Mineral Resources"],
-  [/Lebanon Public Procurement Authority|PPA-LB/i, "Lebanon Public Procurement Authority"],
-  [/Lebanon CDR|CDR/i, "Lebanon Council for Development and Reconstruction"],
-  [/手工录入/i, "Manual Entry"],
-];
-
 const countryLocationFallback: Record<string, { state: string; city: string }> = {
   Iraq: { state: "Baghdad", city: "Baghdad" },
   Jordan: { state: "Amman", city: "Amman" },
@@ -277,7 +268,7 @@ export function inferTemplateIndustry(item: Opportunity) {
 
 export function inferPreferredProducts(item: Opportunity) {
   const text = item.solutions.map(solution => `${solution.domain} ${solution.name}`).join(" ");
-  const matched = [
+  const rules: Array<[RegExp, string]> = [
     [/CloudEngine|交换|园区|数据通信|Datacom/i, "Network Switches"],
     [/NetEngine|路由|WAN|Router/i, "Routers"],
     [/AirEngine|WLAN|Wi-?Fi/i, "WLAN"],
@@ -293,32 +284,24 @@ export function inferPreferredProducts(item: Opportunity) {
     [/华为云|Huawei Cloud|Cloud Stack|云/i, "Huawei Cloud"],
     [/数据中心|Data Center|DC/i, "Data Center"],
     [/数字能源|Digital Energy|站点|Site/i, "Digital Site"],
-  ].find(([pattern]) => pattern.test(text));
+  ];
+  const matched = rules.find(([pattern]) => pattern.test(text));
   return pickAllowed(matched?.[1] as string | undefined, responseTemplateDropdowns.preferredProducts, "Others");
 }
 
 function sourceUrl(item: Opportunity) {
   const match = item.source.match(/https?:\/\/\S+/);
-  return match?.[0] ?? "";
-}
-
-function englishSource(item: Opportunity) {
-  const url = sourceUrl(item);
-  if (url) return url;
-  const sourceText = `${item.source} ${item.id} ${item.titleEn}`;
-  return englishSourceNames.find(([pattern]) => pattern.test(sourceText))?.[1] ?? "Opportunity Insight Platform";
+  if (!match) return "";
+  try {
+    // Excel import expects ASCII URLs, including international paths and query values.
+    return new URL(match[0]).href;
+  } catch {
+    return "";
+  }
 }
 
 function responseCountry(item: Opportunity) {
   return pickAllowed(countryRegion[item.country] ?? item.country, responseTemplateDropdowns.countryRegion, "Iraq");
-}
-
-function responseLocation(item: Opportunity) {
-  const country = responseCountry(item);
-  const text = `${item.city} ${item.title} ${item.titleEn} ${item.source}`;
-  return locationRules.find(rule => rule.country === country && rule.test.test(text))
-    ?? countryLocationFallback[country]
-    ?? { state: "", city: "" };
 }
 
 function stripCjk(value: string, fallback: string) {
@@ -328,12 +311,6 @@ function stripCjk(value: string, fallback: string) {
 
 function englishOpportunityTitle(item: Opportunity) {
   return stripCjk(item.titleEn || item.title, `${responseCountry(item)} opportunity ${item.id}`);
-}
-
-function splitOwnerName(item: Opportunity, part: "first" | "last") {
-  const bits = item.owner.trim().split(/\s+/);
-  if (bits.length < 2) return "";
-  return part === "first" ? bits.slice(0, -1).join(" ") : bits.at(-1) ?? "";
 }
 
 function primaryContact(item: Opportunity) {
@@ -355,14 +332,19 @@ function splitContactName(item: Opportunity, part: "first" | "last") {
 }
 
 function contactEmail(item: Opportunity) {
-  const contact = primaryContact(item);
-  return contact?.email ?? "";
+  const email = primaryContact(item)?.email?.trim() || "";
+  return CJK_TEXT.test(email) ? "" : email;
 }
 
 function contactTelephone(item: Opportunity) {
   const contact = primaryContact(item);
+  for (const raw of [contact?.phone, contact?.companyPhone]) {
+    // Ignore text placeholders. Keep an actual number following a localized label.
+    const value = raw?.trim().replace(/^[\u3400-\u9fff\s:：]+/, "");
+    if (value && !CJK_TEXT.test(value) && /\d/.test(value)) return value;
+  }
   const country = responseCountry(item);
-  return contact?.phone || contact?.companyPhone || countryProcurementFallback[country]?.phone || countryProcurementFallback.Iraq.phone;
+  return countryProcurementFallback[country]?.phone || countryProcurementFallback.Iraq.phone;
 }
 
 function contactCompany(item: Opportunity) {
@@ -433,7 +415,7 @@ export function defaultResponseTemplateContext(): ResponseTemplateContext {
 function buildResponseTemplateRows(items: Opportunity[], context: ResponseTemplateContext) {
   return [
     responseTemplateColumns.map(column => column.header),
-    ...items.slice(0, MAX_RESPONSE_TEMPLATE_ROWS).map(item => responseTemplateColumns.map(column => column.value(item, context))),
+    ...items.map(item => responseTemplateColumns.map(column => column.value(item, context))),
   ];
 }
 
@@ -498,7 +480,8 @@ export function validateResponseTemplateRows(items: Opportunity[], context: Resp
 }
 
 function escapeXml(value: string | number) {
-  return String(value).replace(/[&<>"']/g, character => ({
+  // XML 1.0 excludes most control characters and unpaired UTF-16 surrogates.
+  return String(value).replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "").replace(/[&<>"']/g, character => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
@@ -549,10 +532,10 @@ function preserveDataImportHeaderAndTemplate(sheetXml: string, rows: Array<Array
   const styles = stylesFromTemplateDataRow(sheetXml);
   const dataRows = rows.slice(1).map((row, index) => templateDataRowXml(row, index + 2, styles)).join("");
   const firstUnusedTemplateRow = rows.length + 1;
-  const preservedBlankRows = existingRows.filter(row => rowNumber(row) > firstUnusedTemplateRow).join("");
+  const preservedBlankRows = existingRows.filter(row => rowNumber(row) >= firstUnusedTemplateRow).join("");
   const replacementSheetData = `<sheetData>${headerRow}${dataRows}${preservedBlankRows}</sheetData>`;
   return sheetXml
-    .replace(sheetData, replacementSheetData)
+    .replace(sheetData, () => replacementSheetData)
     .replace(/<hyperlinks>[\s\S]*?<\/hyperlinks>/, "");
 }
 
@@ -560,25 +543,73 @@ function removeSampleHyperlinkRelationships(relsXml: string) {
   return relsXml.replace(/<Relationship\b[^>]*relationships\/hyperlink[^>]*\/>/g, "");
 }
 
-async function loadTemplateWorkbook() {
-  const response = await fetch(RESPONSE_TEMPLATE_WORKBOOK_URL);
-  if (!response.ok) throw new Error(`Cannot load Response Import Template 202605.xlsx (${response.status})`);
+export class ResponseTemplateError extends Error {
+  constructor(readonly reason: "access" | "unavailable" | "invalid" | "local" | "network") {
+    super("Response template: " + reason);
+  }
+}
+
+// Only the original, unmodified 202605 file is accepted as a local alternative.
+// A previously completed workbook might contain another export's personal data.
+async function loadTemplateWorkbook(original?: File) {
+  if (original) {
+    if (original.size !== 62579) throw new ResponseTemplateError("local");
+    const contents = await original.arrayBuffer();
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", contents));
+    if (Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") !== responseTemplateSha256) {
+      throw new ResponseTemplateError("local");
+    }
+    return new Uint8Array(contents);
+  }
+  const response = await fetch(RESPONSE_TEMPLATE_WORKBOOK_URL, { cache: "no-store", signal: AbortSignal.timeout(20000) })
+    .catch(() => { throw new ResponseTemplateError("network"); });
+  if (response.status === 401 || response.status === 403 || response.redirected ||
+      (response.ok && response.headers.get("content-type")?.includes("text/html"))) {
+    throw new ResponseTemplateError("access");
+  }
+  if (!response.ok) throw new ResponseTemplateError("unavailable");
   return new Uint8Array(await response.arrayBuffer());
 }
 
-export async function createResponseTemplateXlsx(items: Opportunity[], context: ResponseTemplateContext) {
-  const rows = buildResponseTemplateRows(items, context);
-  const validationErrors = validateResponseTemplateRows(items, context);
-  if (validationErrors.length) {
-    throw new Error(`Response import template validation failed: ${validationErrors.slice(0, 5).join("; ")}`);
+function openWorkbook(bytes: Uint8Array) {
+  try {
+    const workbook = unzipSync(bytes);
+    const xml = strFromU8(workbook["xl/workbook.xml"]);
+    const sheet = strFromU8(workbook["xl/worksheets/sheet2.xml"]);
+    if (!xml.includes('name="Data Import"') || !xml.includes('name="Option"') ||
+        !sheet.includes('<sheetData>') || !sheet.includes('<row r="1"') ||
+        !sheet.includes('<dataValidations')) throw new Error();
+    return workbook;
+  } catch {
+    throw new ResponseTemplateError("invalid");
   }
-  const workbook = unzipSync(await loadTemplateWorkbook());
+}
+
+export async function createResponseTemplateXlsx(items: Opportunity[], context: ResponseTemplateContext, original?: File) {
+  if (items.length > MAX_RESPONSE_TEMPLATE_ROWS) throw new Error("Multiple workbooks required");
+  const [file] = await createResponseTemplateXlsxFiles(items, context, original);
+  return file;
+}
+
+export async function createResponseTemplateXlsxFiles(items: Opportunity[], context: ResponseTemplateContext, original?: File) {
+  if (!items.length) throw new Error("No opportunities selected");
+  const validationErrors = validateResponseTemplateRows(items, context);
+  if (validationErrors.length) throw new Error(validationErrors.slice(0, 5).join("; "));
+
+  const workbook = openWorkbook(await loadTemplateWorkbook(original));
   const sheetPath = "xl/worksheets/sheet2.xml";
   const sheetRelsPath = "xl/worksheets/_rels/sheet2.xml.rels";
   const sheetXml = strFromU8(workbook[sheetPath]);
-  workbook[sheetPath] = strToU8(preserveDataImportHeaderAndTemplate(sheetXml, rows));
   if (workbook[sheetRelsPath]) {
     workbook[sheetRelsPath] = strToU8(removeSampleHyperlinkRelationships(strFromU8(workbook[sheetRelsPath])));
   }
-  return new Blob([zipSync(workbook)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const files: Blob[] = [];
+  for (let i = 0; i < items.length; i += MAX_RESPONSE_TEMPLATE_ROWS) {
+    const rows = buildResponseTemplateRows(items.slice(i, i + MAX_RESPONSE_TEMPLATE_ROWS), context);
+    workbook[sheetPath] = strToU8(preserveDataImportHeaderAndTemplate(sheetXml, rows));
+    files.push(new Blob([new Uint8Array(zipSync(workbook))], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }));
+  }
+  return files;
 }

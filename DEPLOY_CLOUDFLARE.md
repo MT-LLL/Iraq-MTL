@@ -23,18 +23,27 @@ database_id = "..."
 
 ## 2. Apply D1 migrations
 
-Run these after creating the database:
+For a **new, empty** database only, check the target database name in package.json, install dependencies and run all migrations in order.
 
-```bash
-npx wrangler d1 execute mssd_mtl_prod --file=drizzle/0000_yellow_vulcan.sql --remote
-npx wrangler d1 execute mssd_mtl_prod --file=drizzle/0001_sticky_revanche.sql --remote
-npx wrangler d1 execute mssd_mtl_prod --file=drizzle/0002_tiresome_tarot.sql --remote
-```
+    npm ci
+    npm run d1:migrate:remote
+
+For existing installations at 0004 or later, the deployment workflow applies missing additive upgrades through 0011. It checks each 0007 and 0008 column independently, creates missing operational indexes and verifies all required tables and columns with zero-row queries. Failed inspection or verification stops deployment. No migration is triggered by a pull request.
+
+To rehearse using an initialized local D1 database, run the following command.
+
+    node scripts/upgrade-d1.mjs --local
+
+The production workflow uses the same script with `--remote` after `npm run check` passes. The database name is `mssd_mtl_prod`. Confirm the target and backup before a manual production upgrade.
+
+Before releasing, follow the [private data migration guide](docs/PRIVATE_DATA.md). The one-time V2.0 cutover carries forward missing resources from the outgoing production tree. Later deployments only ensure the table exists. Merging to main triggers a production deployment.
 
 ## 3. Configure secrets and variables
 
 In Cloudflare dashboard, set Worker variables/secrets:
 
+- `MSSD_EDUCATION_MANAGER_EMAIL` is an optional Worker secret for the Education solution manager's corporate address. Without it, the server matches the nominated mailbox against the existing administrator configuration or approved internal accounts. If no address matches, the sender must enter one in the dispatch form. Never grant an administrator role to configure dispatch.
+- `MSSD_ADMIN_EMAILS` as a Worker secret with the approved administrator addresses. Verify the existing setting before upgrading. The deployment preserves dashboard variables.
 - `MSSD_SITE_URL`
 - `RESEND_API_KEY` as a secret
 - `RESEND_FROM_EMAIL`

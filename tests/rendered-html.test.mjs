@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { strFromU8, unzipSync } from "fflate";
+import { existsSync } from "node:fs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
-const readBytes = (path) => readFile(new URL(path, import.meta.url));
 
-test("multi-partner push renders partner-manager matches and channel recipients", async () => {
+
+test("quick push accepts an empty email field and keeps directory shortcuts separate", async () => {
   const [consoleSource, dataSource, styles] = await Promise.all([
     read("../app/OpsConsole.tsx"),
     read("../app/data.ts"),
@@ -15,17 +15,20 @@ test("multi-partner push renders partner-manager matches and channel recipients"
 
   assert.match(consoleSource, /selectedPartnerIds/);
   assert.match(consoleSource, /partnerDirectory\.map/);
-  assert.match(consoleSource, /对应华为伙伴经理/);
-  assert.match(consoleSource, /manager-row/);
+  const dialog = consoleSource.split("function ShareModal(")[1].split("\nfunction ")[0];
+  assert.doesNotMatch(dialog, /partnerDirectory|selectedPartnerIds|partner-picker|manager-row/);
+  assert.match(dialog, /partnerRecipient, setPartnerRecipient\] = useState\(""\)/);
+  assert.match(dialog, /external \? "email" : internalChannel/);
+  assert.match(dialog, /PartnerSharing/);
   assert.match(consoleSource, /recipientsFor/);
   assert.match(consoleSource, /setPartnerRecipient\(event\.target\.value\)/);
   assert.doesNotMatch(consoleSource, /textarea value=\{recipient\} readOnly/);
   assert.match(dataSource, /export const partnerDirectory/);
   assert.match(dataSource, /managerEmail/);
-  assert.match(dataSource, /manager: "赵文君"/);
-  assert.match(dataSource, /managerEmail: "zhaowenjun@huawei\.com"/);
+  assert.doesNotMatch(dataSource, /managerEmail: "[^"]+@/);
+  assert.match(consoleSource, /PartnerDirectoryContext/);
   assert.match(styles, /\.partner-picker/);
-  assert.match(styles, /\.manager-match/);
+  assert.match(styles, /\.partner-review/);
 });
 
 test("command dashboard keeps solution fit and live feed language-isolated", async () => {
@@ -34,15 +37,15 @@ test("command dashboard keeps solution fit and live feed language-isolated", asy
     read("../app/localization.ts"),
   ]);
 
-  assert.match(consoleSource, /Industry × solution heat/);
+  assert.match(consoleSource, /Opportunity distribution by sector/);
   assert.match(consoleSource, /Government \/ Digital Government/);
   assert.match(consoleSource, /Oil & Gas \/ Petrochemicals/);
   assert.match(consoleSource, /Power \/ New Energy/);
   assert.match(consoleSource, /Healthcare \/ Finance/);
   assert.match(consoleSource, /Collaboration feed/);
-  assert.match(consoleSource, /All records/);
-  assert.match(consoleSource, /localText\(lang, item\.action, "Activity update"\)/);
-  assert.match(consoleSource, /localText\(lang, item\.time, "just now"\)/);
+  assert.match(consoleSource, /Partner receipts/);
+  assert.match(consoleSource, /item\.action\.replace/);
+  assert.match(consoleSource, /new Date\(item\.time\)/);
   assert.doesNotMatch(consoleSource, /<h2>行业 × 方案热度<\/h2>/);
   assert.doesNotMatch(consoleSource, /<h2>协同动态<\/h2>/);
   assert.match(localization, /Verified 3,024 MEED records across three countries/);
@@ -62,11 +65,10 @@ test("adds issue-by-issue release notes for every data refresh", async () => {
   assert.match(consoleSource, /zh: "更新纪要"/);
   assert.match(consoleSource, /en: "Release Notes"/);
   assert.match(consoleSource, /function UpdatesView/);
-  assert.match(consoleSource, /releaseUpdateLog\.map/);
-  assert.match(consoleSource, /每期更新纪要/);
-  assert.match(consoleSource, /Issue-by-issue release notes/);
-  assert.match(consoleSource, /本期更新内容/);
-  assert.match(consoleSource, /What changed/);
+  assert.match(consoleSource, /refreshRuns\.map/);
+  assert.match(consoleSource, /Opportunity Refresh Digest/);
+  assert.match(consoleSource, /run\.newLeadCount/);
+  assert.match(consoleSource, /run\.updatedLeadCount/);
   assert.match(dataSource, /export type ReleaseUpdate/);
   assert.match(dataSource, /export const releaseUpdateLog/);
   assert.match(dataSource, /ISSUE-2026-W36/);
@@ -75,8 +77,8 @@ test("adds issue-by-issue release notes for every data refresh", async () => {
   assert.match(dataSource, /13 high-value candidates/);
   assert.match(dataSource, /Basra–Haditha Strategic Crude Oil Export Pipeline/);
   assert.match(styles, /\.updates-view/);
-  assert.match(styles, /\.release-timeline/);
-  assert.match(styles, /\.release-opportunity-table/);
+  assert.match(styles, /\.refresh-run-list/);
+  assert.match(styles, /\.refresh-run-card/);
 });
 
 test("push records canonical partner and manager mappings", async () => {
@@ -102,17 +104,17 @@ test("push records canonical partner and manager mappings", async () => {
   assert.match(notifications, /oauth2\.googleapis\.com\/token/);
   assert.match(notifications, /provider: "gmail"/);
   assert.match(notifications, /api\.twilio\.com/);
-  assert.match(notifications, /open\.bigmodel\.cn\/api\/paas\/v4/);
+  assert.match(notifications, /MOONSHOT_API_KEY/);
   assert.match(notifications, /ZHIPU_API_KEY/);
   assert.match(notifications, /ZHIPU_MODEL/);
   assert.match(notifications, /glm-5\.3/);
-  assert.match(notifications, /api\.deepseek\.com\/chat\/completions/);
+  assert.match(notifications, /MOONSHOT_MODEL/);
   assert.match(notifications, /DEEPSEEK_API_KEY/);
   assert.match(notifications, /deepseek-v4-flash/);
   assert.match(notifications, /emailMissing/);
   assert.match(notifications, /smsMissing/);
   assert.match(notifications, /aiMissing/);
-  assert.match(notifications, /zhaowenjun@huawei\.com/);
+  assert.match(notifications, /config\.RESEND_REPLY_TO \|\| config\.RESEND_FROM_EMAIL/);
   assert.match(envExample, /RESEND_API_KEY=/);
   assert.match(envExample, /GMAIL_CLIENT_ID=/);
   assert.match(envExample, /GMAIL_CLIENT_SECRET=/);
@@ -135,7 +137,7 @@ test("push records canonical partner and manager mappings", async () => {
   assert.match(migration, /ALTER TABLE `push_jobs` ADD `metadata`/);
 });
 
-test("exposes a dedicated email push center backed by audited Resend or Gmail delivery", async () => {
+test("supports audited email delivery without a separate navigation tab", async () => {
   const [consoleSource, actions, notifications, styles, localization, partnerAckPage] = await Promise.all([
     read("../app/OpsConsole.tsx"),
     read("../app/actions.ts"),
@@ -146,7 +148,7 @@ test("exposes a dedicated email push center backed by audited Resend or Gmail de
   ]);
 
   assert.match(consoleSource, /type View = "command" \| "radar" \| "updates" \| "mtl" \| "dispatch" \| "partners" \| "email"/);
-  assert.match(consoleSource, /zh: "邮件推送"/);
+  assert.doesNotMatch(consoleSource, /id: "email", zh: "邮件推送"/);
   assert.match(consoleSource, /function EmailPushView/);
   assert.match(consoleSource, /EMAIL PUSH CENTER/);
   assert.match(consoleSource, /sendEmailPackage/);
@@ -167,42 +169,19 @@ test("exposes a dedicated email push center backed by audited Resend or Gmail de
   assert.match(notifications, /api\.resend\.com\/emails/);
   assert.match(notifications, /GMAIL_REFRESH_TOKEN/);
   assert.match(notifications, /base64UrlEncode/);
-  assert.match(notifications, /function buildContent\(opportunities: Opportunity\[\], audience: Audience, actorName: string, lang: Lang, context: PushDeliveryContext = \{\}, enhancements: Map<string, AiEnhancement> = new Map\(\)\)/);
-  assert.match(notifications, /buildZhipuEnhancements/);
-  assert.match(notifications, /buildAiEnhancements/);
-  assert.match(notifications, /buildDeepSeekEnhancements/);
-  assert.match(notifications, /Open MTL marketing war-room/);
-  assert.match(notifications, /打开MTL营销作战平台/);
-  assert.match(consoleSource, /function opportunityInsight/);
-  assert.match(consoleSource, /opportunityInsight\(item, lang\)/);
+  assert.match(notifications, /function buildContent\(opportunities: Opportunity\[\], audience: Audience, actorName: string, lang: Lang, context: PushDeliveryContext = \{\}\)/);
+  const partnerMessage = await read("../app/partner-message.ts");
+  assert.match(notifications, /return partnerMessage/);
+  assert.match(notifications, /buildInternalContent/);
+  assert.match(notifications, /SEPARATE_PARTNER_DELIVERIES_REQUIRED/);
+  assert.doesNotMatch(notifications, /buildAiEnhancements|buildDeepSeekEnhancements|buildZhipuEnhancements/);
+  assert.match(partnerMessage, /partnerBrief/);
+  assert.match(partnerMessage, /Review and acknowledge/);
   assert.match(consoleSource, /preview-brief-card/);
   assert.match(consoleSource, /关联华为产品 \/ 方案/);
-  assert.match(consoleSource, /Related Huawei products \/ solutions/);
   assert.match(notifications, /buildOpportunityBrief/);
-  assert.match(notifications, /Engagement play/);
-  assert.match(notifications, /Risks \/ gaps/);
-  assert.match(notifications, /Contact and procurement entry/);
-  assert.match(notifications, /Preferred contact method/);
-  assert.match(notifications, /Contact completeness/);
-  assert.match(notifications, /Completion action/);
-  assert.match(notifications, /Institution phone/);
-  assert.match(notifications, /Procurement entry/);
-  assert.match(notifications, /contact\.preferredMethodLabel/);
-  assert.match(notifications, /contact\.preferredMethod/);
-  assert.match(notifications, /contact\.completionAction/);
-  assert.match(notifications, /contactText/);
-  assert.match(notifications, /function partnerSafePlay/);
-  assert.match(notifications, /Partner-safe opportunity brief/);
-  assert.match(notifications, /Partner engagement play/);
-  assert.match(notifications, /Partner confirmation requested/);
-  assert.match(notifications, /Open leads and confirm receipt/);
-  assert.match(notifications, /colspan="2"/);
-  assert.match(notifications, /function outlookBulletRows/);
-  assert.match(notifications, /partnerPackageStats/);
-  assert.match(notifications, /Confirm receipt/);
-  assert.match(notifications, /partnerSafeInsight/);
+  assert.match(notifications, /contact\.phone/);
   assert.match(notifications, /ackUrl/);
-  assert.match(notifications, /&lang=\$\{lang\}/);
   assert.match(actions, /&lang=\$\{lang\}/);
   assert.match(consoleSource, /PUSH AUDIT TRAIL/);
   assert.match(consoleSource, /pushJobs/);
@@ -216,10 +195,13 @@ test("exposes a dedicated email push center backed by audited Resend or Gmail de
   assert.match(styles, /\.ack-completion-facts/);
   assert.match(styles, /\.ack-confirm-panel/);
   assert.match(styles, /\.ack-form\.ack-form-top/);
-  assert.match(partnerAckPage, /method="get" action="\/partner-ack"/);
+  assert.match(partnerAckPage, /method="post" action="\/partner-ack\/confirm"/);
+  assert.equal(partnerAckPage.match(/textarea name="note"/g)?.length, 1);
+  assert.match(partnerAckPage, /form="partner-confirmation"/);
   assert.match(partnerAckPage, /Confirm receipt and start follow-up/);
   assert.match(partnerAckPage, /openedLabel/);
-  assert.match(partnerAckPage, /name="confirm" value="1"/);
+  assert.doesNotMatch(partnerAckPage, /params\.confirmed|params\.confirm|params\.note/);
+  assert.match(partnerAckPage, /const alreadyConfirmed = data\.acknowledgementStatus === "confirmed"/);
   assert.match(partnerAckPage, /name="lang" value=\{lang\}/);
   assert.match(partnerAckPage, /const requestedLang: Lang = single\(params\.lang\) === "en" \? "en" : "zh"/);
   assert.doesNotMatch(partnerAckPage, /线索链接无效或已过期 \/ Invalid or expired lead link/);
@@ -258,7 +240,7 @@ test("opens delivery service setup for email and SMS configuration", async () =>
   assert.match(consoleSource, /GMAIL_CLIENT_SECRET/);
   assert.match(consoleSource, /GMAIL_REFRESH_TOKEN/);
   assert.match(consoleSource, /TWILIO_MESSAGING_SERVICE_SID/);
-  assert.match(consoleSource, /AI文案增强 · GLM优先/);
+  assert.match(consoleSource, /AI增强配置项：Kimi优先/);
   assert.match(consoleSource, /ZHIPU_API_KEY/);
   assert.match(consoleSource, /ZHIPU_MODEL/);
   assert.match(consoleSource, /DEEPSEEK_API_KEY/);
@@ -315,7 +297,7 @@ test("registration gate supports admin approval and partner-restricted lead view
   assert.match(page, /getCurrentAccountState/);
   assert.doesNotMatch(page, /publicSandboxProfile/);
   assert.match(page, /return <AccountGate authUser=\{accountState\.authUser\} profile=\{accountState\.profile\}/);
-  assert.match(page, /return <PartnerPortal profile=\{accountState\.profile\} items=\{partnerSafeOpportunities\(\)\}/);
+  assert.match(page, /return <PartnerPortal profile=\{accountState\.profile\} items=\{partnerApprovedD1Opportunities\}/);
   assert.doesNotMatch(consoleSource, /<AccountGate/);
   assert.doesNotMatch(partnerPortal, /from "\.\/data"/);
   assert.match(partnerPortal, /Data scope is redacted/);
@@ -382,7 +364,8 @@ test("routes industry-tagged leads to solution owners for confirmation", async (
   assert.match(dataSource, /DISP-MECH-SM/);
   assert.match(dataSource, /Machinery & Electronic/);
   assert.match(dataSource, /Water Transport/);
-  assert.match(dataSource, /系统部长/);
+  assert.doesNotMatch(dataSource, /系统部长|system_minister|\.system@huawei\.example/);
+  assert.doesNotMatch(consoleSource, /系统部长|system minister/i);
   assert.match(actions, /export async function createLeadDistribution/);
   assert.match(actions, /export async function respondLeadDistribution/);
   assert.match(actions, /lead\.distributed/);
@@ -401,58 +384,33 @@ test("routes industry-tagged leads to solution owners for confirmation", async (
   assert.match(styles, /\.dispatch-directory-grid/);
 });
 
-test("recommends opportunities by partner manager and partner fit", async () => {
-  const [consoleSource, dataSource, styles] = await Promise.all([
+test("partner collaboration links real receipts to the lock register without recommendations", async () => {
+  const [consoleSource, dataSource, receipts, ledger] = await Promise.all([
     read("../app/OpsConsole.tsx"),
     read("../app/data.ts"),
-    read("../app/globals.css"),
+    read("../app/PartnerReceipts.tsx"),
+    read("../app/PartnerLocks.tsx"),
   ]);
-
-  assert.match(consoleSource, /function partnerOpportunityScore/);
-  assert.match(consoleSource, /function productLineAnalysis/);
-  assert.match(consoleSource, /function operationStrategy/);
-  assert.match(consoleSource, /PARTNER MANAGER RECOMMENDER/);
-  assert.match(consoleSource, /产品线选项/);
-  assert.match(consoleSource, /项目打法/);
-  assert.match(consoleSource, /onPush\(\[rec\.item\]\)/);
-  assert.match(dataSource, /manager: "赵文君"/);
-  assert.match(styles, /\.recommendation-panel/);
-  assert.match(styles, /\.partner-recommend-card/);
+  assert.doesNotMatch(consoleSource, /PARTNER MANAGER RECOMMENDER|伙伴经理机会推荐|managerPartnerRecommendations/);
+  assert.doesNotMatch(dataSource, /managerEmail: "[^"]+@/);
+  assert.match(consoleSource, /<PartnerLocks/);
+  assert.match(receipts, /onLedger\(row\.recipient\)/);
+  assert.match(ledger, /getPartnerLocks/);
+  assert.match(ledger, /savePartnerLock/);
 });
 
-test("runs weekly source scans without prompt and records audit history", async () => {
-  const [actions, schema, migration, worker, wrangler, page, consoleSource, styles] = await Promise.all([
-    read("../app/actions.ts"),
-    read("../db/schema.ts"),
-    read("../drizzle/0004_source_scan_runs.sql"),
-    read("../worker/index.ts"),
-    read("../wrangler.toml"),
-    read("../app/page.tsx"),
-    read("../app/OpsConsole.tsx"),
-    read("../app/globals.css"),
-  ]);
-
-  assert.match(schema, /sourceScanRuns/);
-  assert.match(migration, /CREATE TABLE `source_scan_runs`/);
-  assert.match(actions, /export async function runWeeklySourceScan/);
-  assert.match(actions, /source_scan\.completed/);
-  assert.match(actions, /sourceConnectorConfig\.officialTenderScan\.promotedIds/);
-  assert.match(actions, /MEED_EXPORT_CSV_URL/);
-  assert.match(actions, /MEED_USERNAME\/MEED_PASSWORD/);
-  assert.match(actions, /MEED_SESSION_COOKIE/);
-  assert.match(worker, /async scheduled/);
-  assert.match(worker, /recordScheduledSourceScan/);
-  assert.match(worker, /source_scan\.scheduled_completed/);
-  assert.match(worker, /function meedConnectorRuntime/);
-  assert.match(worker, /service_account_login/);
-  assert.match(worker, /session_cookie/);
-  assert.match(worker, /JONEPS-2026003010-02/);
-  assert.match(wrangler, /crons = \["0 4 \* \* 1"\]/);
-  assert.match(page, /getSourceScanRuns/);
-  assert.match(consoleSource, /WEEKLY AUTO SCANNER/);
-  assert.match(consoleSource, /Run scan now/);
-  assert.match(styles, /\.auto-scan-panel/);
-  assert.match(styles, /\.scan-run-row/);
+test("scheduled collection runs through the three collectors, not mock Worker events", async () => {
+  for (const name of ["meed-weekly-ingest","telegram-tender-radar","iraq-government-ingest"]) {
+    const workflow = await read("../.github/workflows/" + name + ".yml");
+    assert.match(workflow, /workflow_dispatch/);
+    assert.match(workflow, /cron:/);
+  }
+  const worker = await read("../worker/index.ts");
+  const actions = await read("../app/actions.ts");
+  assert.match(worker, /recordScheduledWeeklyReports/);
+  assert.doesNotMatch(worker, /recordScheduledSourceScan|INSERT INTO source_scan_runs/);
+  assert.doesNotMatch(actions, /runWeeklySourceScan|insert\(sourceScanRuns\)/);
+  assert.match(await read("../app/OpsConsole.tsx"), /Refresh results/);
 });
 
 test("wires GitHub Actions MEED web-login ingestion into the platform", async () => {
@@ -487,8 +445,10 @@ test("wires GitHub Actions MEED web-login ingestion into the platform", async ()
   assert.match(route, /MEED_INGEST_TOKEN/);
   assert.match(route, /UNAUTHORIZED/);
   assert.match(route, /ON CONFLICT\(id\) DO UPDATE/);
-  assert.match(route, /source_scan_runs/);
-  assert.match(route, /github-actions/);
+  const ingest = await read("../app/api/ingest-run.ts");
+  assert.match(route, /ingest<MeedIngestPayload>/);
+  assert.match(ingest, /source_scan_runs/);
+  assert.match(ingest, /github-actions/);
   assert.match(dataSource, /githubActionsCollector/);
   assert.match(consoleSource, /GitHub Actions MEED自动采集器/);
   assert.match(consoleSource, /requiredSecrets/);
@@ -636,10 +596,10 @@ test("expands the radar with active MEED projects and official tender sources", 
   assert.match(styles, /\.field-matrix/);
 });
 
-test("adds the 2026-09-05 MEED export delta with roles and priority candidates", async () => {
+test("keeps the historical MEED delta separate from private role contacts", async () => {
   const [dataSource, contactsSource, consoleSource] = await Promise.all([
     read("../app/data.ts"),
-    read("../app/meed-contacts.ts"),
+    read("../app/catalog.ts"),
     read("../app/OpsConsole.tsx"),
   ]);
 
@@ -652,10 +612,8 @@ test("adds the 2026-09-05 MEED export delta with roles and priority candidates",
   assert.match(dataSource, /MoO Strategic Crude Oil Export Pipeline: Basra - Haditha/);
   assert.match(dataSource, /Al-Youssifiyah Thermal Power Plant 1400 MW/);
   assert.match(dataSource, /三国3027条、活跃1063条、近30天136条/);
-  assert.match(contactsSource, /MEED-IQ-48010/);
-  assert.match(contactsSource, /MEED-IQ-553724/);
-  assert.match(contactsSource, /MEED-JO-575330/);
-  assert.match(contactsSource, /MEED Projects with Roles · 2026-09-05 export/);
+  assert.match(contactsSource, /from\(opportunityContacts\)/);
+  assert.equal(existsSync("app/meed-contacts.ts"), false);
   assert.match(consoleSource, /MEED \+ LEVANT MAP/);
 });
 
@@ -680,11 +638,11 @@ test("supports audited manual opportunity entry into D1 and the live radar", asy
 });
 
 test("exports opportunities with the internal response import template", async () => {
-  const [consoleSource, templateSource, styles, templateWorkbook] = await Promise.all([
+  const [consoleSource, templateSource, styles, templateRoute] = await Promise.all([
     read("../app/OpsConsole.tsx"),
     read("../app/response-import-template.ts"),
     read("../app/globals.css"),
-    readBytes("../public/templates/response-import-template-202605.xlsx"),
+    read("../app/api/response-template/route.ts"),
   ]);
 
   const expectedHeaders = [
@@ -726,12 +684,12 @@ test("exports opportunities with the internal response import template", async (
   assert.match(templateSource, /responseTemplateDropdowns/);
   assert.match(templateSource, /validateResponseTemplateRows/);
   assert.match(templateSource, /MAX_RESPONSE_TEMPLATE_ROWS = 499/);
-  assert.match(templateSource, /FIXED_RESPONSE_TACTIC_CODE = "01CHN0226A2O03M"/);
+  assert.match(templateSource, /FIXED_RESPONSE_TACTIC_CODE = "01MEAIQ26A6M01O"/);
   assert.match(templateSource, /key: "tacticCode"[\s\S]*FIXED_RESPONSE_TACTIC_CODE/);
   assert.match(templateSource, /platformName: "Others"/);
   assert.match(templateSource, /key: "platform"[\s\S]*pickAllowed\(context\.platformName, responseTemplateDropdowns\.platformName, "Others"\)/);
   assert.match(templateSource, /CJK_TEXT/);
-  assert.match(templateSource, /responseLocation/);
+  assert.match(templateSource, /function responseCountry/);
   assert.match(templateSource, /locationMatchesCountry/);
   assert.match(templateSource, /must include Email or Telephone/);
   assert.match(templateSource, /countryProcurementFallback/);
@@ -775,21 +733,10 @@ test("exports opportunities with the internal response import template", async (
   assert.match(styles, /\.response-preflight/);
   assert.match(styles, /\.template-column-preview/);
 
-  const templateZip = unzipSync(new Uint8Array(templateWorkbook));
-  const workbookXml = strFromU8(templateZip["xl/workbook.xml"]);
-  const dataImportSheetXml = strFromU8(templateZip["xl/worksheets/sheet2.xml"]);
-  const sheetRelsXml = strFromU8(templateZip["xl/worksheets/_rels/sheet2.xml.rels"]);
-  assert.match(workbookXml, /<sheet name="Template Description"/);
-  assert.match(workbookXml, /<sheet name="Data Import"/);
-  assert.match(workbookXml, /<sheet name="Option"[^>]*state="hidden"/);
-  assert.match(dataImportSheetXml, /<dimension ref="A1:AD500"/);
-  assert.match(dataImportSheetXml, /<row r="1"[^>]*ht="75\.5"/);
-  assert.match(dataImportSheetXml, /<dataValidations count="8"/);
-  assert.match(dataImportSheetXml, /<formula1>Country_Region<\/formula1>/);
-  assert.match(dataImportSheetXml, /<formula1>IndustryL1显示名称<\/formula1>/);
-  assert.match(dataImportSheetXml, /<formula1>Response_Collection_Platform<\/formula1>/);
-  assert.match(dataImportSheetXml, /<xm:sqref>H2:H1048576<\/xm:sqref>/);
-  assert.match(sheetRelsXml, /comments1\.xml/);
+  assert.match(templateRoute, /getCurrentAccountState/);
+  assert.match(templateRoute, /private, no-store/);
+  assert.equal(existsSync("public/templates/response-import-template-202605.xlsx"), false);
+  assert.match(templateSource, /\/api\/response-template/);
 });
 
 test("maps MEED role contacts into details and response exports", async () => {
@@ -797,39 +744,53 @@ test("maps MEED role contacts into details and response exports", async () => {
     read("../app/OpsConsole.tsx"),
     read("../app/data.ts"),
     read("../app/response-import-template.ts"),
-    read("../app/meed-contacts.ts"),
+    read("../app/catalog.ts"),
     read("../app/globals.css"),
   ]);
 
-  assert.match(dataSource, /meedContactDirectory/);
+  assert.doesNotMatch(dataSource, /meedContactDirectory/);
   assert.match(dataSource, /contacts\?: OpportunityContact/);
   assert.match(dataSource, /email\?: string/);
   assert.match(dataSource, /officialSourceContacts/);
   assert.match(dataSource, /attachContacts/);
   assert.match(consoleSource, /MEED角色链/);
-  assert.match(consoleSource, /官方联系人/);
-  assert.match(consoleSource, /function contactStatus/);
-  assert.match(consoleSource, /联系人状态/);
-  assert.match(consoleSource, /Contact status/);
-  assert.match(consoleSource, /首选触达方式/);
-  assert.match(consoleSource, /Preferred contact method/);
-  assert.match(consoleSource, /preferred-contact-card/);
-  assert.match(consoleSource, /有直线电话/);
-  assert.match(consoleSource, /Institution phone/);
-  assert.match(consoleSource, /contact-status-badge/);
-  assert.match(consoleSource, /contact-view/);
-  assert.match(consoleSource, /contact\.email/);
-  assert.match(consoleSource, /contact\.companyPhone/);
+  assert.match(consoleSource, /联系人/);
+  assert.match(contactSource, /contacts.get\(row.id\)/);
+  assert.match(contactSource, /toClientContact/);
   assert.match(templateSource, /primaryContact/);
   assert.match(templateSource, /contactEmail/);
   assert.match(templateSource, /contactTelephone/);
   assert.match(contactSource, /companyPhone/);
   assert.match(styles, /\.preferred-contact-card/);
   assert.match(templateSource, /contactCompany/);
-  assert.match(contactSource, /MEED-IQ-364062/);
-  assert.match(contactSource, /MEED-IQ-513263/);
-  assert.match(contactSource, /Rosneft/);
+  assert.match(contactSource, /opportunityContacts/);
   assert.match(styles, /\.contact-list/);
   assert.match(styles, /\.contact-card/);
   assert.match(styles, /\.contact-status-badge/);
+});
+
+test("dashboard and partner portal share scalable text with a 13px minimum at browser defaults", async () => {
+  const [styles, dashboard, portal, detail] = await Promise.all([
+    read("../app/globals.css"), read("../app/OpsConsole.tsx"), read("../app/PartnerPortal.tsx"),
+    read("../app/opportunity-detail/page.tsx"),
+  ]);
+  for (const page of [dashboard, portal, detail]) {
+    assert.match(page, /<ReadingToggle\b/);
+    assert.doesNotMatch(page, /fontSize:\s*["']?(?:[1-9]|1[0-2])(?:px)?\b(?!\.)/);
+  }
+  for (const [, value, unit] of styles.matchAll(/(?:font-size|--text-(?:caption|label|copy)):\s*([\d.]+)(px|rem)/g)) {
+    const px = Number(value) * (unit === "rem" ? 16 : 1);
+    assert.ok(px >= 13, `Text size ${value}${unit} is too small`);
+  }
+});
+
+test("V2.0 is a persistent milestone separate from builds and refresh history", async () => {
+  const [data, ui, pkg, layout] = await Promise.all([
+    read("../app/data.ts"), read("../app/OpsConsole.tsx"), read("../package.json"), read("../app/layout.tsx"),
+  ]);
+  assert.equal(JSON.parse(pkg).version, "2.0.0");
+  assert.match(data, /export const releaseV2: ReleaseUpdate = \{\s*id: "V2\.0"/);
+  assert.match(data, /autoReleaseUpdate,\s*releaseV2,/);
+  assert.match(ui, /releaseV2\.id[\s\S]*releaseV2\.highlightsEn[\s\S]*refreshRuns\.map/);
+  assert.match(layout, /Iraq MTL V2\.0/);
 });

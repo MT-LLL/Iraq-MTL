@@ -1,4 +1,4 @@
-import { acknowledgePartnerPush, getPartnerPushConfirmation } from "../actions";
+import { getPartnerPushConfirmation } from "../actions";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 type Lang = "zh" | "en";
@@ -16,18 +16,8 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
   const requestedLang: Lang = single(params.lang) === "en" ? "en" : "zh";
   const id = single(params.push);
   const token = single(params.token);
-  const confirm = single(params.confirm) === "1";
-  const note = single(params.note);
   const selectedOpportunityId = single(params.opportunity);
-  let confirmed = single(params.confirmed) === "1";
-  if (confirm && id && token) {
-    try {
-      await acknowledgePartnerPush({ id, token, note });
-      confirmed = true;
-    } catch {
-      confirmed = false;
-    }
-  }
+  const retry = single(params.retry) === "1";
   let data;
   try {
     data = await getPartnerPushConfirmation({ id, token });
@@ -41,7 +31,7 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
     </main>;
   }
   const lang = data.lang;
-  const alreadyConfirmed = confirmed || data.acknowledgementStatus === "confirmed";
+  const alreadyConfirmed = data.acknowledgementStatus === "confirmed";
   const openedLabel = data.openedAt
     ? `${tr(lang, "已打开", "Opened")} ${new Date(data.openedAt).toLocaleString(lang === "zh" ? "zh-CN" : "en-US")}${data.openCount > 1 ? ` · ${data.openCount} ${tr(lang, "次", "times")}` : ""}`
     : tr(lang, "打开后自动记录", "Open is tracked automatically");
@@ -54,7 +44,7 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
         <div>
           <span className="section-kicker">IRAQ MSSD · PARTNER SAFE BRIEF</span>
           <h1>{tr(lang, "伙伴线索确认", "Partner lead confirmation")}</h1>
-          <p>{tr(lang, "该页面仅展示伙伴可见的公开项目范围、关键节点、产品匹配、联系人/采购入口和下一步动作；内部评分、赢单判断、竞争策略、Owner、其他伙伴信息和华为可服务空间已脱敏。", "This page only shows partner-visible public project scope, key milestones, product mapping, contact/procurement entry and next actions. Internal score, win assessment, competitive strategy, owner, other partner information and Huawei addressable scope are redacted.")}</p>
+          <p>{tr(lang, "该页面仅展示伙伴可见的公开项目范围、关键节点、产品匹配、采购入口和下一步动作；内部评分、赢单判断、竞争策略、Owner、其他伙伴信息和华为可服务空间已脱敏。", "This page only shows partner-visible public project scope, key milestones, product mapping, contact/procurement entry and next actions. Internal score, win assessment, competitive strategy, owner, other partner information and Huawei addressable scope are redacted.")}</p>
         </div>
         <div className="ack-status-card">
           <small>{tr(lang, "反馈 SLA", "Feedback SLA")}</small>
@@ -78,6 +68,9 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
         </div>
       </section> : null}
 
+      {retry && !alreadyConfirmed && <p role="alert" className="send-blocker">{tr(lang,
+        "回执未保存，请重新填写备注并提交。若仍失败，请联系发送人。",
+        "Your confirmation was not saved. Re-enter your note and submit again or contact the sender.")}</p>}
       <div className={`ack-confirm-panel ${alreadyConfirmed ? "confirmed" : "pending"}`}>
         <div>
           <span>{tr(lang, "伙伴回执", "Partner acknowledgement")}</span>
@@ -87,12 +80,11 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
         {alreadyConfirmed ? <div className="ack-success-mini">
           <b>{tr(lang, "已完成", "Completed")}</b>
           <small>{data.acknowledgedAt ? new Date(data.acknowledgedAt).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : tr(lang, "刚刚确认", "Just confirmed")}</small>
-        </div> : <form method="get" action="/partner-ack" className="ack-form ack-form-top">
+        </div> : <form method="post" action="/partner-ack/confirm" id="partner-confirmation" className="ack-form ack-form-top">
           <input type="hidden" name="push" value={data.id}/>
           <input type="hidden" name="token" value={token}/>
           <input type="hidden" name="lang" value={lang}/>
-          <input type="hidden" name="confirm" value="1"/>
-          <label>{tr(lang, "反馈备注（可选）", "Feedback note (optional)")}<textarea name="note" placeholder={tr(lang, "例如：已收到，计划本周确认客户入口和投标资格。", "Example: received; we will verify customer access and bid qualification this week.")}/></label>
+          <label>{tr(lang, "反馈备注（可选）", "Feedback note (optional)")}<textarea name="note" maxLength={500} placeholder={tr(lang, "例如：已收到，计划本周确认客户入口和投标资格。", "Example: received; we will verify customer access and bid qualification this week.")}/></label>
           <button type="submit">{tr(lang, "我已收到并开始跟进", "Confirm receipt and start follow-up")}</button>
         </form>}
       </div>
@@ -110,52 +102,19 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
               <div><small>{tr(lang, "项目金额", "Project value")}</small><strong>{item.value}</strong></div>
               <div><small>{tr(lang, "关键节点", "Key milestone")}</small><strong>{item.deadline}</strong></div>
               <div><small>{tr(lang, "资金状态", "Funding")}</small><strong>{item.funding}</strong></div>
-              <div><small>{tr(lang, "来源", "Source")}</small><strong>{item.source}</strong></div>
+              {item.source && <div><small>{tr(lang, "来源", "Source")}</small><strong>{item.source}</strong></div>}
             </div>
             <section className="ack-block"><strong>{tr(lang, "项目背景与介绍", "Project background and introduction")}</strong><p>{item.background}</p></section>
             <section className="ack-block">
-              <strong>{tr(lang, "GPT核心推断", "GPT core assessment")}</strong>
-              <p>{item.analysis.demandSummary || item.insight}</p>
-              {item.analysis.factsVsInference ? <p><b>{tr(lang, "事实与推断：", "Facts vs. inference: ")}</b>{item.analysis.factsVsInference}</p> : null}
-              {item.analysis.scoreRationale ? <p><b>{tr(lang, "匹配依据：", "Fit rationale: ")}</b>{item.analysis.scoreRationale}</p> : null}
+              <strong>{tr(lang, "方案方向", "Solution options")}</strong>
+              <div className="ack-product-list">{item.solutions.map((solution, i) => <div key={i}>
+                <span>{solution.domain}</span><b>{solution.name}</b><small>{solution.role}</small>
+              </div>)}</div>
             </section>
-            <section className="ack-block">
-              <strong>{tr(lang, "GPT推荐的华为方案", "Huawei solutions recommended by GPT")}</strong>
-              {item.analysis.recommendedHuaweiSolutions.length ? <ul>{item.analysis.recommendedHuaweiSolutions.map((solution, solutionIndex) => <li key={item.id + "-gpt-" + solutionIndex}>{solution}</li>)}</ul> : <div className="ack-product-list">{item.solutions.map(solution => <div key={item.id + "-" + solution.name}>
-                <span>{solution.domain}</span><b>{solution.name}</b><em>{solution.fit}%</em><small>{solution.role}</small>
-              </div>)}</div>}
-              {item.analysis.risks.length ? <p><b>{tr(lang, "风险与待核实事项：", "Risks and items to verify: ")}</b>{item.analysis.risks.join(lang === "zh" ? "；" : "; ")}</p> : null}
-              {item.analysis.nextActions.length ? <p><b>{tr(lang, "建议下一步：", "Recommended next actions: ")}</b>{item.analysis.nextActions.join(lang === "zh" ? "；" : "; ")}</p> : null}
-            </section>
-            <section className="ack-block contact">
-              <strong>{tr(lang, "联系人信息与采购入口", "Contacts and procurement entry")}</strong>
-              <div className="ack-contact-primary"><small>{tr(lang, "首选触达方式", "Preferred contact method")}</small><b>{item.contact.preferredMethodLabel} · {item.contact.preferredMethod}</b><em>{item.contact.contactCompleteness}</em></div>
-              {item.contacts?.length ? <div className="ack-contact-grid">
-                {item.contacts.map((entry: { name?: string; title?: string; company?: string; role?: string; email?: string; phone?: string; companyPhone?: string; source?: string }, contactIndex: number) => <div key={item.id + "-contact-" + contactIndex} className="ack-contact-entry">
-                  <b>{[entry.name, entry.title].filter(Boolean).join(" · ") || entry.company || tr(lang, "项目联系人", "Project contact")}</b>
-                  {entry.role ? <span><small>{tr(lang, "角色", "Role")}</small><b>{entry.role}</b></span> : null}
-                  {entry.company ? <span><small>{tr(lang, "公司", "Company")}</small><b>{entry.company}</b></span> : null}
-                  {entry.email ? <span><small>{tr(lang, "邮箱", "Email")}</small><b><a href={"mailto:" + entry.email}>{entry.email}</a></b></span> : null}
-                  {entry.phone ? <span><small>{tr(lang, "电话", "Phone")}</small><b><a href={"tel:" + entry.phone}>{entry.phone}</a></b></span> : null}
-                  {entry.companyPhone ? <span><small>{tr(lang, "机构电话", "Institution phone")}</small><b><a href={"tel:" + entry.companyPhone}>{entry.companyPhone}</a></b></span> : null}
-                  {entry.source ? <span><small>{tr(lang, "来源", "Source")}</small><b>{entry.source}</b></span> : null}
-                </div>)}
-              </div> : <div className="ack-contact-grid">
-                <span><small>{tr(lang, "联系人", "Contact")}</small><b>{item.contact.name}</b></span>
-                <span><small>{tr(lang, "职位", "Title")}</small><b>{item.contact.title}</b></span>
-                <span><small>{tr(lang, "公司", "Company")}</small><b>{item.contact.company}</b></span>
-                <span><small>{tr(lang, "邮箱", "Email")}</small><b>{item.contact.email}</b></span>
-                <span><small>{tr(lang, "手机号", "Mobile")}</small><b>{item.contact.phone}</b></span>
-                <span><small>{tr(lang, "机构电话", "Institution phone")}</small><b>{item.contact.companyPhone}</b></span>
-              </div>}
-              <p>{item.contact.status}</p>
-              <p><b>{tr(lang, "采购入口：", "Procurement entry: ")}</b>{item.contact.procurementEntry}</p>
-              <p><b>{tr(lang, "补齐动作：", "Completion action: ")}</b>{item.contact.completionAction}</p>
-            </section>
-            <section className="ack-block"><strong>{tr(lang, "项目进展与里程碑", "Project progress and milestones")}</strong><p>{item.milestones}</p></section>
-            <section className="ack-block"><strong>{tr(lang, "新闻与进展更新", "News and progress updates")}</strong><p>{item.progress}</p></section>
-            <section className="ack-block"><strong>{tr(lang, "最新新闻", "Latest news")}</strong><p>{item.latestNews}</p></section>
-            <section className="ack-block muted"><strong>{tr(lang, "伙伴下一步", "Partner next steps")}</strong><p>{item.strategy}</p><p>{item.risk}</p></section>
+            {item.contact.procurementEntry && <section className="ack-block contact">
+              <strong>{tr(lang,"采购入口","Procurement entry")}</strong><p>{item.contact.procurementEntry}</p>
+            </section>}
+            <section className="ack-block muted"><strong>{tr(lang, "伙伴下一步", "Partner next steps")}</strong><p>{item.insight}</p></section>
           </div>
         </details>)}
       </div>
@@ -163,14 +122,9 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
       {alreadyConfirmed ? <div className="ack-success-banner">
         <strong>{tr(lang, "伙伴协同已完成", "Partner collaboration completed")}</strong>
         <span>{tr(lang, "华为团队已收到你的确认，回执与SLA状态已经同步更新。", "Huawei has received your confirmation; the receipt and SLA status are now synchronized.")}</span>
-      </div> : <form method="get" action="/partner-ack" className="ack-form">
-        <input type="hidden" name="push" value={data.id}/>
-        <input type="hidden" name="token" value={token}/>
-        <input type="hidden" name="lang" value={lang}/>
-        <input type="hidden" name="confirm" value="1"/>
-        <label>{tr(lang, "反馈备注（可选）", "Feedback note (optional)")}<textarea name="note" placeholder={tr(lang, "例如：已收到，计划本周确认客户入口和投标资格。", "Example: received; we will verify customer access and bid qualification this week.")}/></label>
-        <button type="submit">{tr(lang, "确认收到线索", "Confirm receipt")}</button>
-      </form>}
+      </div> : <div className="ack-form">
+        <button type="submit" form="partner-confirmation">{tr(lang, "确认收到线索", "Confirm receipt")}</button>
+      </div>}
     </section>
   </main>;
 }

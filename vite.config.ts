@@ -1,5 +1,6 @@
 import vinext from "vinext";
 import { defineConfig } from "vite";
+import { previewTemplate } from "./build/preview-template";
 import { sites } from "./build/sites-vite-plugin";
 
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
@@ -13,7 +14,7 @@ const localBindingConfig = {
   main: "./worker/index.ts",
 };
 
-export default defineConfig(async () => {
+export default defineConfig(async ({ command }) => {
   // Keep Wrangler and Miniflare state project-local. These are non-secret tool
   // settings; application environment belongs in ignored `.env*` files.
   process.env.WRANGLER_WRITE_LOGS ??= "false";
@@ -35,6 +36,12 @@ export default defineConfig(async () => {
     },
     environments: {
       rsc: {
+        define: {
+          // The production Worker still serves the old receipt page before merge.
+          __RECEIPT_PREVIEW_ORIGIN__: JSON.stringify(process.env.WORKERS_CI_BRANCH === "codex/phase-one-data-integrity"
+            ? "https://codex-phase-one-data-integrity-iraq-mtl.lihui9329.workers.dev" : ""),
+          __PREVIEW_RESPONSE_XLSX__: JSON.stringify(command === "build" ? await previewTemplate() : ""),
+        },
         optimizeDeps: {
           exclude: rscFlightOptimizerExclusion,
         },

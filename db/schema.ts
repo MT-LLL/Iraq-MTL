@@ -172,3 +172,8 @@ export const savedViews = sqliteTable("saved_views", {
   filters: text("filters").notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+export const internalResources = sqliteTable("internal_resources", {
+  name: text("name").primaryKey(),
+  content: text("content").notNull(),
+});
