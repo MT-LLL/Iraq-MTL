@@ -1,6 +1,17 @@
 import { contactError } from "./dispatch-contact";
 
+export const ePlusOutcomes = ["pending", "won", "lost"] as const;
+export type EPlusOutcome = typeof ePlusOutcomes[number];
+
+export const outcomeLabels = {
+  pending: { zh: "待确认", en: "Pending" },
+  won: { zh: "已赢单", en: "Won" },
+  lost: { zh: "未赢单", en: "Lost" },
+} as const;
+
 export type EPlusRecord = {
+  // Existing archives have no outcome until someone tags them.
+  outcome?: EPlusOutcome;
   code: string;
   name: string;
   phone: string;
@@ -21,5 +32,7 @@ export function validateEPlus(input: unknown): { value: EPlusRecord } | { error:
   if (invalid === "name" || invalid === "email" || invalid === "phone") return { error: invalid };
   if (!phone) return { error: "phone" };
   if (!notes || notes.length > 1000) return { error: "notes" };
-  return { value: { code, name, phone, email, notes } };
+  const outcome = raw?.outcome;
+  if (outcome !== undefined && !ePlusOutcomes.includes(outcome)) return { error: "outcome" };
+  return { value: { code, name, phone, email, notes, ...(outcome !== undefined && { outcome }) } };
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { saveEPlusConversion, type OpportunityTrackingView } from "./actions";
-import { validateEPlus, type EPlusRecord } from "./eplus";
+import { ePlusOutcomes, outcomeLabels, validateEPlus, type EPlusRecord } from "./eplus";
 import type { Opportunity } from "./data";
 
 type Props = {
@@ -23,6 +23,7 @@ export function EPlusDialog({ item, existing, lang, onClose, onSaved }: Props) {
     name: t("请填写责任人姓名。", "Enter the owner's name."),
     phone: t("请填写有效电话，可包含国际区号。", "Enter a valid phone number, including the country code if needed."),
     email: t("请填写有效的责任人邮箱。", "Enter a valid owner email address."),
+    outcome: t("请选择赢单状态。", "Select a deal outcome."),
     notes: t("请填写备注。", "Enter notes."),
     conflict: t("项目已变更或不存在。请刷新页面后核对归档记录。", "The lead changed or no longer exists. Refresh the page to check its status."),
     failed: t("保存失败，请检查网络和权限后重试。", "Unable to save. Check your connection and permissions and retry."),
@@ -86,6 +87,16 @@ export function EPlusDialog({ item, existing, lang, onClose, onSaved }: Props) {
             : t("请填写已有的 ePlus 编码。保存后线索将移出跟踪列表，仅在 MTL 归档。", "Enter the existing ePlus code. Saving removes the lead from tracking and archives it in MTL only.")}
         </p>
         <fieldset disabled={saving}>
+          {existing && <div className="eplus-outcomes" role="radiogroup" aria-labelledby="eplus-outcome-title">
+            <span id="eplus-outcome-title">{t("是否赢单", "Deal outcome")}</span>
+            {ePlusOutcomes.map(outcome => (
+              <label key={outcome} data-outcome={outcome}>
+                <input type="radio" name="outcome" value={outcome}
+                  defaultChecked={(existing.eplus?.outcome ?? "pending") === outcome}/>
+                {outcomeLabels[outcome][lang]}
+              </label>
+            ))}
+          </div>}
           {fields.map(([key, label, type, max]) =>
             <label key={key}>{label}
               <input name={key} type={type} required maxLength={max} defaultValue={existing?.eplus?.[key]}

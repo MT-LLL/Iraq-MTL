@@ -80,3 +80,30 @@ test("failed ePlus storage rolls back the audit event", async t => {
   await assert.rejects(actions.saveEPlusConversion(input), /storage error/);
   assert.equal(sql.prepare("SELECT count(*) n FROM audit_logs").get().n, 0);
 });
+
+test("existing ePlus archives support confirmed outcomes and resetting to pending", async t => {
+  const { add, actions, sql } = fixture(t);
+  add("lead");
+  let now = Date.now();
+  t.mock.method(Date, "now", () => ++now);
+  const saved = await actions.saveEPlusConversion(input);
+  let row = saved.row;
+  assert.equal(row.eplus.outcome, undefined);
+  for (const outcome of [null, true, "", "false", "win", ["won"]]) {
+    const response = await actions.saveEPlusConversion({
+      ...input, expectedUpdatedAt: row.updatedAt, record: { ...record, outcome },
+    });
+    assert.deepEqual(response, { ok: false, error: "outcome" });
+  }
+  for (const outcome of ["won", "lost", "pending"]) {
+    const update = { ...input, expectedUpdatedAt: row.updatedAt, record: { ...record, outcome } };
+    const response = await actions.saveEPlusConversion(update);
+    assert.equal(response.ok, true);
+    assert.equal((await actions.saveEPlusConversion(update)).error, "conflict");
+    [row] = await actions.getOpportunityTracking();
+    assert.deepEqual(row, response.row);
+    assert.deepEqual(row.eplus, update.record);
+    assert.equal(row.status, "eplus");
+  }
+  assert.equal(sql.prepare("SELECT count(*) n FROM audit_logs WHERE action='opportunity.eplus.updated'").get().n, 3);
+});

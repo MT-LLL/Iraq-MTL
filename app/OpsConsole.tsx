@@ -12,6 +12,7 @@ import { PartnerReceipts } from "./PartnerReceipts";
 import { PartnerSharing, sharingStatus } from "./PartnerSharing";
 import { OpportunityTabs, type OpportunityTab } from "./OpportunityTabs";
 import { EPlusDialog } from "./EPlusDialog";
+import { outcomeLabels, type EPlusOutcome } from "./eplus";
 import { ReadingToggle } from "./ReadingToggle";
 import { LogoutButton } from "./LogoutButton";
 import { FIXED_RESPONSE_TACTIC_CODE, MAX_RESPONSE_TEMPLATE_ROWS, createResponseTemplateXlsxFiles, ResponseTemplateError, defaultResponseTemplateContext, inferPreferredProducts, inferTemplateIndustry, responseTemplateColumns, responseTemplateDropdowns, validateResponseTemplateRows, type ResponseTemplateContext } from "./response-import-template";
@@ -340,6 +341,12 @@ function isTracked(row?: OpportunityTrackingView) {
   return !row || row.status === "tracked";
 }
 
+function EPlusOutcomeTag({ outcome = "pending", lang }: { outcome?: EPlusOutcome; lang: Lang }) {
+  return <span className="eplus-outcome-tag" data-outcome={outcome}>
+    {outcome === "pending" ? tr(lang, "赢单待确认", "Pending") : outcomeLabels[outcome][lang]}
+  </span>;
+}
+
 function OpportunityList({ today, items, activeId, selectedIds, lang, canInternal, onSelect, onPush, onToggle, tracking, onEPlus }: {
   today: string; tracking: Map<string, OpportunityTrackingView>; onEPlus: (item: Opportunity) => void;
   items: Opportunity[]; activeId: string; selectedIds: Set<string>; lang: Lang; canInternal: boolean; onSelect: (item: Opportunity) => void; onPush: (item: Opportunity) => void; onToggle: (item: Opportunity) => void }) {
@@ -369,6 +376,7 @@ function OpportunityList({ today, items, activeId, selectedIds, lang, canInterna
           </button>
           {canInternal && row?.status !== "archived" && <div className="radar-row-tools">
             {isTracked(row) && <button className="quick-push" onClick={() => onPush(item)} title={tr(lang,"打开伙伴安全推送预览","Open partner-safe push preview")}><span>↗</span>{tr(lang,"一键推送","1-click push")}</button>}
+            {converted && <EPlusOutcomeTag outcome={row.eplus?.outcome} lang={lang}/>}
             <button className="eplus-action" onClick={() => onEPlus(item)}
               title={converted ? tr(lang,"查看或编辑 ePlus 归档","View or edit ePlus record") : tr(lang,"线索转机会点（ePlus）","Convert lead to opportunity (ePlus)")}>
               {converted ? tr(lang,"查看 ePlus","View ePlus") : tr(lang,"转 ePlus","To ePlus")}
@@ -420,7 +428,9 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
           <div className="eyebrow"><span className={`priority-pill ${priorityClass[item.priority]}`}>{item.priority}</span>{item.id}</div>
           <h2>{lang === "zh" ? item.title : item.titleEn}</h2>
           <p className="en-title">{lang === "zh" ? item.titleEn : item.title}</p>
-          <div className="tag-row"><span>{localTerm(lang,item.country)} · {item.city}</span><span>{localTerm(lang,item.industry)}</span><span>{localTerm(lang,item.stage)}</span><span>{tr(lang,"更新","Updated")} {item.updated}</span></div>
+          <div className="tag-row"><span>{localTerm(lang,item.country)} · {item.city}</span><span>{localTerm(lang,item.industry)}</span><span>{localTerm(lang,item.stage)}</span><span>{tr(lang,"更新","Updated")} {item.updated}</span>
+            {canInternal && tracking?.status === "eplus" && <EPlusOutcomeTag outcome={tracking.eplus?.outcome} lang={lang}/>}
+          </div>
         </div>
         <div className="detail-head-actions"><button type="button" className="detail-close" onClick={onClose} aria-label={tr(lang,"关闭机会详情","Close opportunity details")} title={tr(lang,"关闭详情","Close details")}>×</button>{canInternal ? <ScoreRing value={item.score} size="large" /> : <span className="partner-safe-badge">{tr(lang,"伙伴安全版","Partner-safe")}</span>}</div>
       </div>

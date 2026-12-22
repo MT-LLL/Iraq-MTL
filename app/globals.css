@@ -1380,10 +1380,48 @@ dialog.eplus-dialog {
 .eplus-dialog p { margin-block: 12px; }
 .eplus-dialog fieldset { margin: 0; padding: 0; min-width: 0; border: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 .eplus-dialog label { display: grid; gap: 5px; font-size: var(--text-copy); font-weight: 650; }
-.eplus-dialog label:last-child { grid-column: 1/-1; }
+.eplus-dialog fieldset > label:last-child { grid-column: 1/-1; }
 .eplus-dialog input, .eplus-dialog textarea {
   min-width: 0; width: 100%; padding: 9px 10px; border: 1px solid #b9cece;
   background: white; color: var(--ink); font: inherit; font-size: 1rem; font-weight: 400; border-radius: 8px;
+}
+.eplus-outcomes {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  font-size: var(--text-copy);
+  font-weight: 650;
+}
+.eplus-outcomes > span { grid-column: 1 / -1; }
+.eplus-outcomes label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 6px 2px;
+  border-radius: 8px;
+  border: 1px solid #cbd9db;
+  background: white;
+  cursor: pointer;
+}
+.eplus-outcomes input[type=radio] { width: 1em; height: 1em; padding: 0; margin: 0; accent-color: var(--result-ink); }
+.eplus-outcomes label, .eplus-outcome-tag { --result-ink: #4a6070; --result-bg: #edf2f6; }
+.eplus-outcomes [data-outcome=won], .eplus-outcome-tag[data-outcome=won] { --result-ink: #08634e; --result-bg: #dcf5eb; }
+.eplus-outcomes [data-outcome=lost], .eplus-outcome-tag[data-outcome=lost] { --result-ink: #983a2a; --result-bg: #fce9e5; }
+.eplus-outcomes label:has(:checked), .radar-row-tools .eplus-outcome-tag, .tag-row .eplus-outcome-tag {
+  color: var(--result-ink);
+  background: var(--result-bg);
+}
+.eplus-outcomes label:has(:checked), .eplus-outcomes label:hover { border-color: var(--result-ink); }
+.radar-row-tools .eplus-outcome-tag, .tag-row .eplus-outcome-tag {
+  align-self: center;
+  justify-self: center;
+  font-size: var(--text-label);
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 4px 8px;
+  text-align: center;
 }
 .eplus-dialog [aria-invalid=true] { border-color: #b64231; }
 .eplus-dialog [role=alert], .radar-date-inputs [role=alert] { color: #a52b1a; }
