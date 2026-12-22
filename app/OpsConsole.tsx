@@ -5,6 +5,8 @@ import { releaseV2, countrySourceStrategies, enrichmentFieldMatrix, enrichmentSo
 import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportunity, decideRegistration, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPendingRegistrations, getSourceScanRunCount, getSourceScanRuns, getLatestOpportunityRefreshAt, recordPush, respondLeadDistribution, saveOpportunityView, setOpportunityTracking, type CollaborationActivityView, type LeadDistributionView, type OpportunityTrackingView, type PendingRegistrationView, type PushJobView, type SourceScanRunView } from "./actions";
 import type { AppProfile } from "./AccountGate";
 import { addedRange, allDates, baghdadDate, matchesAddedDate, type AddedFilter } from "./radar-date";
+import { IndustryDirectory } from "./IndustryDirectory";
+import { matchesCountry, regionNames } from "./industry-routes";
 import { RadarDateFilter } from "./RadarDateFilter";
 import { withoutMeedLinks } from "./publication";
 import { parseEmailRecipients } from "./email-recipients";
@@ -53,6 +55,7 @@ const deliveryFailureText = (lang: Lang, code?: string, providerMessage?: string
 const countryEn: Record<string, string> = { 伊拉克: "Iraq", 约旦: "Jordan", 黎巴嫩: "Lebanon" };
 const industryZh: Record<string, string> = {
   Education: "教育",
+  Transport: "交通",
   Electricity: "电力",
   "Government Sector": "政府行业",
   Healthcare: "医疗",
@@ -202,7 +205,7 @@ function partnerSafeOpportunityInsight(item: Opportunity, lang: Lang) {
 
 const priorityClass: Record<Priority, string> = { P0: "p0", P1: "p1", P2: "p2", WATCH: "watch" };
 const priorityRank: Record<Priority, number> = { P0: 0, P1: 1, P2: 2, WATCH: 3 };
-const industryTagOptions = ["Education","Electricity","Government Sector","Healthcare","Machinery & Electronic","Oil & Gas","Railway","Retail & Wholesale","Road","Water Transport"];
+const industryTagOptions = ["Education","Electricity","Government Sector","Healthcare","Machinery & Electronic","Oil & Gas","Railway","Retail & Wholesale","Road","Water Transport","Transport"];
 const mtlContentTypeLabel: Record<MarketingContentType, { zh: string; en: string }> = {
   opportunity: { zh: "机会包", en: "Opportunity package" },
   meeting_minutes: { zh: "活动/拜访纪要", en: "Meeting minutes" },
@@ -226,13 +229,14 @@ function mtlIndustryLabel(lang: Lang, value: string) {
 }
 
 function standardDispatchIndustry(item: Opportunity) {
+  if (/^(交通|交通行业|transport|transportation)$/i.test(item.industry.trim())) return "Transport";
   const text = `${item.industry} ${item.title} ${item.titleEn}`;
   if (/教育|学校|大学|education|school|university/i.test(text)) return "Education";
   if (/电力|电网|新能源|光伏|储能|electric|power|solar|substation|bess/i.test(text)) return "Electricity";
   if (/医疗|医院|卫生|health|hospital|medical/i.test(text)) return "Healthcare";
   if (/油气|石油|天然气|炼化|油库|oil|gas|refinery|petroleum|hydrogenation/i.test(text)) return "Oil & Gas";
   if (/铁路|轨交|metro|rail/i.test(text)) return "Railway";
-  if (/港口|航运|水运|port|harbour|harbor|marine|water transport/i.test(text)) return "Water Transport";
+  if (/港口|航运|水运|\bport\b|harbour|harbor|marine|water transport/i.test(text)) return "Water Transport";
   if (/交通|道路|公路|road|traffic|highway|ring road/i.test(text)) return "Road";
   if (/商业|零售|批发|retail|wholesale|commercial|business/i.test(text)) return "Retail & Wholesale";
   if (/工业|制造|机械|电子|运营商|通信|ICT|ISP|Ogero|Alfa|Touch|software|machinery|electronic|telecom|carrier/i.test(text)) return "Machinery & Electronic";
@@ -242,6 +246,7 @@ function standardDispatchIndustry(item: Opportunity) {
 
 function normalizedIndustryKey(value: string) {
   const normalized = value.trim().toLowerCase();
+  if (/^(交通|交通行业|transport|transportation)$/.test(normalized)) return "Transport";
   if (/油气|石油|天然气|oil\s*(?:&|and)\s*gas|petroleum|refinery/.test(normalized)) return "Oil & Gas";
   if (/交通|道路|公路|road|traffic|highway/.test(normalized)) return "Road";
   if (/铁路|轨交|railway|metro|\brail\b/.test(normalized)) return "Railway";
@@ -1234,7 +1239,7 @@ function LeadDispatchModal({
   const fields = [
     ["name", zh ? "姓名" : "Name", "text", 80],
     ["email", zh ? "邮箱" : "Email", "email", 254],
-    ["company", zh ? "公司 / 组织" : "Company / organization", "text", 120],
+    ["company", zh ? "伙伴 / 组织" : "Partner / organization", "text", 120],
     ["phone", zh ? "电话" : "Phone", "tel", 40],
   ] as const;
   const errors = {
@@ -1340,7 +1345,10 @@ function LeadDispatchModal({
             {matchedOwners.map((owner) => {
               const selected = !excluded.has(owner.id);
               const draft = drafts.get(owner.id)!;
-              const previous = history.find((row) => row.contact?.ownerId === owner.id)?.contact;
+              const routes = owner.routes?.filter(route => items.every(item => matchesCountry(route, item.country))) ?? [];
+              const previous = history.find((row) => row.contact?.ownerId === owner.id &&
+                (!owner.routes?.length || routes.some(route => route.email.toLowerCase() === row.contact?.email.toLowerCase() &&
+                  route.partners.includes(row.contact.company))))?.contact;
               const error = attempted && selected ? contactError(draft) : null;
               return (
                 <section className="dispatch-person" key={owner.id}>
@@ -1368,6 +1376,16 @@ function LeadDispatchModal({
                       </button>
                     )}
                   </div>
+                  {selected && routes.length > 0 && <div className="directory-choices">
+                    <span>{zh ? "选择伙伴，填入内部负责人" : "Choose a partner to fill in the internal owner"}</span>
+                    {routes.flatMap(route => route.partners.map(partner => (
+                      <button type="button" key={JSON.stringify([route.region, partner])}
+                        aria-pressed={draft.email === route.email && draft.company === partner}
+                        onClick={() => edit({ ownerId: owner.id, name: route.name, email: route.email, company: partner, phone: "" })}>
+                        {zh ? regionNames[route.region] : route.region} · {partner}
+                      </button>
+                    )))}
+                  </div>}
                   {selected && (
                     <div className="dispatch-fields">
                       {fields.map(([key, label, type, limit]) => {
@@ -1427,14 +1445,14 @@ function LeadDispatchModal({
   );
 }
 
-function DispatchView({ owners, lang, queue, now, target, back, clear, onRespond }: { owners: IndustryDispatchOwner[]; lang: Lang; queue: LeadDistributionView[]; now:number; target:string; back:()=>void; clear:()=>void; onRespond: Respond }) {
+function DispatchView({ owners, admin, onImported, lang, queue, now, target, back, clear, onRespond }: { admin: boolean; onImported: (owners: IndustryDispatchOwner[]) => void; owners: IndustryDispatchOwner[]; lang: Lang; queue: LeadDistributionView[]; now:number; target:string; back:()=>void; clear:()=>void; onRespond: Respond }) {
   const pending = queue.filter(row => row.status === "pending");
   const confirmed = queue.filter(row => row.status === "confirmed");
   const returned = queue.filter(row => row.status === "returned");
   return <div className="workspace-view dispatch-view">
     <div className="view-intro compact"><div><span className="section-kicker">LEAD DISPATCH ROUTER</span><h1>{tr(lang,"线索分发与确认","Lead dispatch & confirmation")}</h1><p>{tr(lang,"按行业标签匹配解决方案经理，确认分发后由经理接收或退回线索。","Industry tags match each lead to a solution manager for acceptance or return.")}</p></div><div className="dispatch-kpis"><div><strong>{pending.length}</strong><span>{tr(lang,"待确认","Pending")}</span></div><div><strong>{confirmed.length}</strong><span>{tr(lang,"已确认","Confirmed")}</span></div><div><strong>{returned.length}</strong><span>{tr(lang,"已退回","Returned")}</span></div></div></div>
     <DispatchQueue key={target} back={back} tasks={queue} lang={lang} target={target} clear={clear} now={now} respond={onRespond}/>
-    <section className="panel dispatch-directory-panel"><div className="panel-head"><div><span className="section-kicker">OWNER DIRECTORY</span><h2>{tr(lang,"行业责任人目录","Industry owner directory")}</h2><span>{tr(lang,"每个行业对应一位解决方案经理。","Each industry has one solution manager.")}</span></div><em className="status active">{owners.length} {tr(lang,"位经理","managers")}</em></div><div className="dispatch-directory-grid">{owners.map(owner=><div key={owner.id}><span>{localTerm(lang,owner.industry)}</span><strong>{owner.name}</strong><small>{owner.roleLabel}</small><p>{owner.coverage}</p><em>{owner.email || tr(lang,"邮箱待配置","Email not configured")}</em></div>)}</div></section>
+    <IndustryDirectory owners={owners} zh={lang === "zh"} admin={admin} onImported={onImported} industryLabel={industry => localTerm(lang, industry)}/>
   </div>;
 }
 
@@ -1768,8 +1786,9 @@ const sectionLabels: Record<string, [string, string]> = {
   approvals: ["待审批账号","Pending accounts"],
 };
 
-export function OpsConsole({ dispatchOwners, initialNow, missingSections, directory, initialProfile, initialPending, initialManualOpportunities, initialLeadDistributions, initialSourceScanRuns, initialSourceScanRunCount, initialPushJobs, initialCollaborationActivity, initialOpportunityTracking, latestOpportunityRefreshAt, deliveryStatus }: { dispatchOwners: IndustryDispatchOwner[]; initialNow: number; missingSections: string[]; directory: PartnerDirectoryEntry[]; initialProfile: AppProfile; initialPending: PendingRegistrationView[]; initialManualOpportunities: Opportunity[]; initialLeadDistributions: LeadDistributionView[]; initialSourceScanRuns: SourceScanRunView[]; initialSourceScanRunCount: number; initialPushJobs: PushJobView[]; initialCollaborationActivity: CollaborationActivityView[]; initialOpportunityTracking: OpportunityTrackingView[]; latestOpportunityRefreshAt: string | null; deliveryStatus: DeliveryStatus }) {
+export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, missingSections, directory, initialProfile, initialPending, initialManualOpportunities, initialLeadDistributions, initialSourceScanRuns, initialSourceScanRunCount, initialPushJobs, initialCollaborationActivity, initialOpportunityTracking, latestOpportunityRefreshAt, deliveryStatus }: { dispatchOwners: IndustryDispatchOwner[]; initialNow: number; missingSections: string[]; directory: PartnerDirectoryEntry[]; initialProfile: AppProfile; initialPending: PendingRegistrationView[]; initialManualOpportunities: Opportunity[]; initialLeadDistributions: LeadDistributionView[]; initialSourceScanRuns: SourceScanRunView[]; initialSourceScanRunCount: number; initialPushJobs: PushJobView[]; initialCollaborationActivity: CollaborationActivityView[]; initialOpportunityTracking: OpportunityTrackingView[]; latestOpportunityRefreshAt: string | null; deliveryStatus: DeliveryStatus }) {
   const profile = initialProfile;
+  const [dispatchOwners, setDispatchOwners] = useState(initialDispatchOwners);
   const [pendingAccounts, setPendingAccounts] = useState<PendingRegistrationView[]>(initialPending);
   const [collaborationActivity, setCollaborationActivity] = useState<CollaborationActivityView[]>(initialCollaborationActivity);
   const [refreshingApprovals, setRefreshingApprovals] = useState(false);
@@ -2166,7 +2185,7 @@ export function OpsConsole({ dispatchOwners, initialNow, missingSections, direct
           <OpportunityList today={today} tracking={trackingById} onEPlus={openEPlus} items={filtered} activeId={selected.id} selectedIds={bulkIds} lang={lang} canInternal={canInternal} onSelect={item=>{setSelected(item);setDetailOrigin("radar")}} dispatched={dispatched} onToggle={toggleBulk}/></section>{detailOpen&&<DetailPanel tracking={trackingById.get(selected.id)} onEPlus={()=>openEPlus(selected)} key={selected.id} item={{...selected,golden:goldenIds.has(selected.id)}} lang={lang} canInternal={canInternal} onShare={()=>quickPush(selected)} onDispatch={()=>quickDispatch(selected)} onGolden={toggleGolden} onClose={closeDetail} onAnalyze={runOpportunityAIAnalysis}/>}</div></div>}
         {canInternal && view==='updates'&&<UpdatesView lang={lang} scanRuns={sourceScanRuns}/>}
         {MTL_LIBRARY_ENABLED && canInternal && view==='mtl'&&<MtlContentView lang={lang} assets={mtlAssets} opportunities={allOpportunities} onCreate={rows=>setMtlAssets(current=>[...rows,...current])} onToast={showToast} onOpenPush={pushHighPriority}/>}
-        {canInternal && view==='dispatch'&&!missingSections.includes("lead-distributions")&&<DispatchView owners={dispatchOwners} back={()=>{scrollTarget.current="follow-up";setDispatchTarget("");setView("command")}} lang={lang} now={now} target={dispatchTarget} clear={()=>setDispatchTarget("")} queue={leadDistributions} onRespond={respondDistribution}/>}
+        {canInternal && view==='dispatch'&&!missingSections.includes("lead-distributions")&&<DispatchView owners={dispatchOwners} admin={profile.identityType === "huawei_admin" && !missingSections.includes("dispatch-owners")} onImported={setDispatchOwners} back={()=>{scrollTarget.current="follow-up";setDispatchTarget("");setView("command")}} lang={lang} now={now} target={dispatchTarget} clear={()=>setDispatchTarget("")} queue={leadDistributions} onRespond={respondDistribution}/>}
         {canInternal && view==='partners'&&<PartnersView lang={lang} tracking={trackingById}/>}
         {canInternal && view==='email'&&<EmailPushView lang={lang} items={activeOpportunities} canInternal={canInternal} deliveryStatus={deliveryStatus} pushJobs={pushJobs} onConfigure={()=>setSettingsOpen(true)} onSend={sendEmailPackage}/>}
         {view==='approvals'&&<ApprovalsView lang={lang} queue={pendingAccounts} onQueueChange={setPendingAccounts} onRefresh={refreshApprovals} refreshing={refreshingApprovals} onToast={showToast}/>}

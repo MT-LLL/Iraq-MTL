@@ -1213,7 +1213,7 @@ body { font-size: 1rem; line-height: 1.55; }
 .view-intro > div:first-child { flex: 1 1 20rem; }
 .radar-actions > button, .radar-actions > button:first-child { min-height: 39px; height: auto; }
 .dispatch-directory-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   overflow-wrap: anywhere;
 }
 .dispatch-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(100%, 19rem); overflow-wrap: anywhere; }
@@ -1586,3 +1586,14 @@ dialog.eplus-dialog {
   .radar-bulk-bar .selection-size { grid-column: 1 / -1; }
   .radar-bulk-bar button { padding: 7px 4px; height: 100%; }
 }
+
+.directory-region {display:grid;gap:4px;border-top:1px solid #dce8e6;padding:9px 0 4px;font-size:var(--text-label)}
+.directory-region p {font-weight:700}
+.directory-import,.directory-choices {display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:var(--text-caption)}
+.directory-import label {display:grid;gap:6px;max-width:100%}
+.directory-import input {max-width:100%;width:16rem}
+.directory-choices {padding:10px 12px 0}
+.directory-choices button,.directory-import button,.directory-import input::file-selector-button {
+  background:#f2fbf8;border:1px solid #b8ded8;border-radius:7px;padding:7px 10px;color:#11665e;font-weight:700;cursor:pointer;overflow-wrap:anywhere
+}
+.directory-choices button[aria-pressed=true],.directory-import button.primary {background:#11665e;color:#fff}

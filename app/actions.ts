@@ -3,7 +3,7 @@
 import { buildReport, checkEdition, ranked, reportData, weeklyReportOpportunityView, type Edition, type Language, type WeeklyReportSnapshot } from "./reports";
 import { validateEPlus, type EPlusRecord } from "./eplus";
 import { directoryContact, dispatchContacts, type DispatchContact } from "./dispatch-contact";
-import { internalDispatchDirectory } from "./dispatch-directory";
+import { readIndustryDirectory } from "./industry-routes";
 import { readSla } from "./follow-up";
 import { withoutMeedLinks } from "./publication";
 import { renderReport } from "./report-render";
@@ -727,6 +727,28 @@ export async function createManualOpportunity(input: ManualOpportunityInput) {
   return { ok: true as const, opportunity: toClientOpportunity(row as StoredOpportunity, profile.name) };
 }
 
+// Initialize the private directory once. A concurrent import cannot replace it.
+export async function importIndustryDirectory(raw: string) {
+  const { profile } = await currentIdentity();
+  if (!profile || profile.status !== "approved" || profile.identityType !== "huawei_admin") throw new Error("FORBIDDEN");
+  try {
+    readIndustryDirectory(raw);
+  } catch {
+    return { ok: false as const, error: "invalid" as const };
+  }
+  const [, insert] = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata,created_at)
+      SELECT ?, ?, 'dispatch.directory.imported', 'internal_resource', 'industry-partners', '{}', ?
+      WHERE NOT EXISTS (SELECT 1 FROM internal_resources WHERE name='industry-partners')`)
+      .bind(crypto.randomUUID(), profile.id, Date.now()),
+    env.DB.prepare(`INSERT INTO internal_resources(name,content) VALUES('industry-partners',?)
+      ON CONFLICT(name) DO NOTHING`).bind(raw),
+  ]);
+  return insert.meta.changes === 1
+    ? { ok: true as const }
+    : { ok: false as const, error: "conflict" as const };
+}
+
 export async function createLeadDistribution(input: {
   opportunityIds: string[];
   industryTags: string[];
@@ -745,9 +767,7 @@ export async function createLeadDistribution(input: {
   const { items: catalog } = await activeCatalog(db);
   const existingIds = new Set(catalog.map(item => item.id));
   if (!opportunityIds.every(id => existingIds.has(id))) throw new Error("UNKNOWN_OPPORTUNITY");
-  const owners = input.contacts === undefined && assigneeIds.includes("DISP-EDU-SM")
-    ? await internalDispatchDirectory(db) : industryDispatchDirectory;
-  const selectedOwners = owners.filter(owner => assigneeIds.includes(owner.id) && industryTags.includes(owner.industry));
+  const selectedOwners = industryDispatchDirectory.filter(owner => assigneeIds.includes(owner.id) && industryTags.includes(owner.industry));
   if (selectedOwners.length !== assigneeIds.length) throw new Error("UNKNOWN_ASSIGNEE");
   const manual = input.contacts !== undefined;
   if (!manual && selectedOwners.some(owner => !directoryContact(owner).email)) throw new Error("ASSIGNEE_EMAIL_UNAVAILABLE");
@@ -818,6 +838,7 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     "opportunity.tracking.auto_archived_expired_milestone": { text: "系统按过期节点归档机会", tone: "coral" },
     "lead.confirmed": { text: "确认接收线索", tone: "green" },
     "lead.returned": { text: "退回线索并填写原因", tone: "coral" },
+    "dispatch.directory.imported": { text: "导入行业责任人目录", tone: "green" },
     "lead.distributed": { text: "发起机会协同分发", tone: "violet" },
     "opportunity.partner.authorize": { text: "核准机会伙伴外发", tone: "green" },
     "opportunity.partner.revoke": { text: "撤销机会伙伴外发", tone: "coral" },
