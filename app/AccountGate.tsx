@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getCurrentAccountState, submitRegistration } from "./actions";
+import { GuideLink } from "./GuideLink";
 import { useInterfaceLanguage } from "./InterfaceLanguage";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { LogoutButton } from "./LogoutButton";
@@ -70,6 +71,7 @@ export function AccountGate({
             <span className="account-logo">MT</span>
             {languageMenu}
           </div>
+          <div className="gate-help"><GuideLink lang={lang} /></div>
           <small>{PLATFORM_EN}</small>
           <h1>
             {!authUser.email
@@ -145,7 +147,10 @@ export function AccountGate({
         </small>
         <h2>{zh ? <>注册{PLATFORM_ZH}</> : "Register for Iraq Partner MTL"}</h2>
         <p>{authUser.email}</p>
-        <LogoutButton lang={lang} />
+        <div className="gate-tools">
+          <GuideLink lang={lang} />
+          <LogoutButton lang={lang} />
+        </div>
         <div className="registration-flow">
           <span className="done">
             1<i>✓</i>

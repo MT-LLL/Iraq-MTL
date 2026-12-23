@@ -10,6 +10,7 @@ import {
 } from "./actions";
 import { DispatchQueue, type Respond } from "./FollowUpPanel";
 import { PartnersView, ExportModal, ShareModal } from "./OpsConsole";
+import { GuideLink } from "./GuideLink";
 import { useInterfaceLanguage } from "./InterfaceLanguage";
 import { LogoutButton } from "./LogoutButton";
 import { ReadingToggle } from "./ReadingToggle";
@@ -103,6 +104,7 @@ export function PsmConsole({ profile, initialTasks, initialNow, emailReady }: Pr
         </strong>
         <div>{profile.name}</div>
         <button onClick={() => setLang(zh ? "en" : "zh")}>{zh ? "English" : "中文"}</button>
+        <GuideLink lang={lang} />
         <ReadingToggle lang={lang} />
         <LogoutButton lang={lang} />
       </header>
