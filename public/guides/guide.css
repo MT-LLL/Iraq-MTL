@@ -1,0 +1,97 @@
+:root {
+  --ink: #102f40;
+  --teal: #006c65;
+  --line: #ccdddd;
+  color: var(--ink);
+  background: #edf3f4;
+  font: 17px/1.55 "Liberation Sans", Arial, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  scroll-padding-top: 5rem;
+}
+* {box-sizing: border-box}
+body, h1, h2, h3, p, ol {margin: 0}
+a {color: var(--teal); text-underline-offset: .18em}
+a:focus-visible {outline: 3px solid #e3a532; outline-offset: 2px}
+nav, header, footer, .portal, .directory a {display: flex; align-items: center; gap: .85rem}
+nav {
+  position: sticky; top: 0; z-index: 1;
+  padding: .7rem max(4%, calc((100% - 52rem) / 2));
+  background: var(--ink); color: white;
+}
+nav b {margin-right: auto; letter-spacing: .12em}
+nav a {text-decoration: none; color: white; font-weight: bold; font-size: .92rem; padding: .3rem}
+nav a:hover {text-decoration: underline}
+.download {border-radius: 6px; padding: .43rem .85rem; background: #a9f1df; color: var(--ink)}
+main {max-width: 52rem; margin: auto; padding-bottom: 2rem}
+section {
+  display: flex; flex-direction: column;
+  margin: 1.5rem auto 0; padding: 2.6rem 3rem 2rem;
+  border-radius: 12px; background: white; box-shadow: 0 4px 18px #1635460a;
+}
+header {color: var(--teal); font-weight: bold; font-size: .88rem}
+header b {color: white; background: var(--ink); font-size: 1rem; padding: .25em .55em; letter-spacing: .06em; border-radius: 4px}
+header span {margin-left: auto; color: #486575; text-align: right}
+h1, h2 {line-height: 1.15; margin: 1.5rem 0 .7rem; letter-spacing: -.03em; text-wrap: balance}
+h1 {font-size: 2.65rem}
+h2 {font-size: 2.1rem}
+.lead {font-size: 1.13rem; line-height: 1.5; color: #3b5a69; margin-bottom: 1.45rem}
+.portal {flex-wrap: wrap; gap: .3rem 1rem; padding: 1rem 0; font-size: .96rem}
+.portal a {overflow-wrap: anywhere}
+.directory {border-top: 2px solid var(--teal)}
+.directory a {text-decoration: none; color: var(--ink); border-bottom: 1px solid var(--line); padding: .88rem 0; font-weight: bold}
+.directory b {font-size: 1.14rem; color: var(--teal); font-variant-numeric: tabular-nums}
+.directory a:hover {background: #ebf8f6}
+.directory small {margin-left: auto; text-align: right; font-weight: 500; color: #4c6672}
+ol {padding: 0; list-style: none; counter-reset: step}
+li {counter-increment: step; position: relative; padding: 1.05rem 0 1.05rem 3rem; border-top: 1px solid var(--line)}
+li::before {
+  content: counter(step,decimal-leading-zero);
+  position: absolute; left: 0; top: 1rem;
+  font-size: 1.25rem; font-weight: bold; color: var(--teal); line-height: 1.25;
+}
+h3 {font-size: 1.12rem; line-height: 1.32; margin-bottom: .28rem}
+p {color: #324e5b; overflow-wrap: anywhere}
+p strong {color: #075f5c}
+aside {margin: .9rem 0 1.6rem; padding-top: 1rem; border-top: 2px solid #138076}
+aside h3 {color: var(--teal); font-size: 1rem}
+aside p {font-size: .96rem}
+footer {margin-top: auto; justify-content: space-between; color: #486575; font-size: .82rem; font-variant-numeric: tabular-nums}
+footer a {text-decoration: none; font-weight: bold}
+footer a:hover {text-decoration: underline}
+@media screen and (max-width: 760px) {
+  :root {font-size: 16px}
+  section {margin: .65rem auto 0; padding: 1.3rem 5vw; border-radius: 0}
+  nav, header, footer {gap: .4rem}
+  header {font-size: .8rem}
+  h1 {font-size: 2rem}
+  h2 {font-size: 1.7rem}
+  li {padding-left: 2.1rem}
+  li::before {font-size: 1rem; top: 1.2rem}
+  .directory a {display:grid;grid-template-columns:2rem 1fr;gap:.15rem}
+  .directory b {grid-row: span 2}
+  .directory small {margin:0;text-align:left}
+  .portal a {font-size: .86rem}
+}
+@media screen and (max-width: 530px) {
+  nav b {display:none}
+  nav {justify-content:space-between}
+  nav a {font-size:.87rem}
+  footer span:nth-child(2) {display:none}
+}
+@page {size:A4; margin: 0}
+@media print {
+  :root {background: white; font-size: 11.6pt; print-color-adjust: exact; -webkit-print-color-adjust: exact}
+  :root:lang(zh) {font-size: 12.3pt; line-height: 1.65}
+  nav {display:none}
+  main {padding:0;max-width:none}
+  section {min-height:296mm; margin:0; padding:16mm 17mm 12mm; box-shadow:none; break-before:page}
+  section:first-child {break-before:auto}
+  header {font-size:.92rem}
+  h1 {font-size:2.44rem}
+  h2 {font-size:2rem}
+  .lead {margin-bottom:1.2rem}
+  li {padding-block:.9rem}
+  li::before {top:.87rem}
+  .directory a {padding:1.02rem 0}
+  aside {margin-bottom:1.3rem}
+  footer {font-size: .86rem}
+}

@@ -296,3 +296,39 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+
+.account-card .language-choice {
+  padding: 0;
+  margin-bottom: 14px;
+}
+.gate-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gate-header .language-choice > span {
+  display: none;
+}
+.account-screen .pending-card {
+  overflow-wrap: anywhere;
+}
+.account-screen .pending-card > a.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  background: #08776e;
+  font-size: var(--text-copy);
+}
+.access-screen:lang(en) .account-splash h1 {
+  font-size: clamp(2rem, 4vw, 4rem);
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+}
+.access-screen .registration-card select {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}

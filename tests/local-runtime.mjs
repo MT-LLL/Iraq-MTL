@@ -88,12 +88,13 @@ export function fixture(t, previewTemplate = "") {
     if (path === "next/headers") return {};
     if (!path.startsWith(".")) return require(path);
     const base = resolve(root, path);
-    const filename = [base + ".ts", base + "/index.ts"].find(existsSync);
+    const filename = [base + ".ts", base + ".tsx", base + "/index.ts"].find(existsSync);
     if (!filename) throw new Error("Unexpected dependency " + path);
     if (cache.has(filename)) return cache.get(filename);
     if (!modules.has(filename)) {
       const { outputText } = ts.transpileModule(readFileSync(filename, "utf8"), {
-        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+        fileName: filename,
+        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
       });
       modules.set(filename, compileFunction(outputText, ["exports", "require", "fetch", "__PREVIEW_RESPONSE_XLSX__"], { filename }));
     }

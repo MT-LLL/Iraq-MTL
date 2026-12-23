@@ -21,6 +21,8 @@ import { OpportunityTabs, type OpportunityTab } from "./OpportunityTabs";
 import { EPlusDialog } from "./EPlusDialog";
 import { outcomeLabels, type EPlusOutcome } from "./eplus";
 import { ReadingToggle } from "./ReadingToggle";
+import { GuideLink } from "./GuideLink";
+import { useInterfaceLanguage } from "./InterfaceLanguage";
 import { LogoutButton } from "./LogoutButton";
 import { FIXED_RESPONSE_TACTIC_CODE, MAX_RESPONSE_TEMPLATE_ROWS, createResponseTemplateXlsxFiles, ResponseTemplateError, defaultResponseTemplateContext, inferPreferredProducts, inferTemplateIndustry, responseTemplateColumns, responseTemplateDropdowns, validateResponseTemplateRows, type ResponseTemplateContext } from "./response-import-template";
 import { localText, opportunityBrief as pushOpportunityBrief } from "./localization";
@@ -1824,7 +1826,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
   const dispatched = useMemo(() => dispatchedOpportunityIds(leadDistributions, trackingById), [leadDistributions, trackingById]);
   const activeOpportunities = useMemo(() => allOpportunities.filter(item => isTracked(trackingById.get(item.id))), [allOpportunities, trackingById]);
   const rankedActiveOpportunities = useMemo(() => [...activeOpportunities].sort((a, b) => b.score - a.score || priorityRank[a.priority] - priorityRank[b.priority]), [activeOpportunities]);
-  const [lang, setLang] = useState<Lang>('zh');
+  const [lang, setLang] = useInterfaceLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [view, setView] = useState<View>(initialProfile?.identityType === "partner" ? "radar" : "command");
@@ -2147,7 +2149,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
             <path d={sidebarCollapsed ? "m14 9 3 3-3 3" : "m17 9-3 3 3 3"} />
           </svg>
         </button>
-        <button className="mobile-menu" aria-label={tr(lang,"导航菜单","Navigation menu")} aria-controls="navigation" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}>☰</button><div className="breadcrumb"><span>{tr(lang,"Levant 区域","Levant Region")}</span><b>/</b><strong>{lang==='zh'?navItems.find(n=>n.id===view)?.zh:navItems.find(n=>n.id===view)?.en}</strong></div><div className="opportunity-refresh-date" title={tr(lang,"最近一次成功的 MEED 机会点同步日期","Date of the latest successful MEED opportunity sync")}><span className="refresh-date-dot" aria-hidden="true"/><span>{tr(lang,"最新机会点更新","Latest opportunity refresh")}</span><strong>{opportunityRefreshDate}</strong></div><div className="top-actions"><div className="global-search"><span>⌕</span><input aria-label={tr(lang,"全局搜索","Global search")} placeholder={tr(lang,"搜索项目、客户或伙伴","Search projects, customers or partners")} value={search} onChange={e=>setSearch(e.target.value)}/><kbd>⌘ K</kbd></div><ReadingToggle lang={lang}/><button className="notification">◦<i></i></button><button className="language" aria-label={tr(lang,"切换为英文","Switch to Chinese")} onClick={()=>setLang(lang==='zh'?'en':'zh')}>{lang==='zh'?'中 / EN':'EN / 中'}</button></div></header>
+        <button className="mobile-menu" aria-label={tr(lang,"导航菜单","Navigation menu")} aria-controls="navigation" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}>☰</button><div className="breadcrumb"><span>{tr(lang,"Levant 区域","Levant Region")}</span><b>/</b><strong>{lang==='zh'?navItems.find(n=>n.id===view)?.zh:navItems.find(n=>n.id===view)?.en}</strong></div><div className="opportunity-refresh-date" title={tr(lang,"最近一次成功的 MEED 机会点同步日期","Date of the latest successful MEED opportunity sync")}><span className="refresh-date-dot" aria-hidden="true"/><span>{tr(lang,"最新机会点更新","Latest opportunity refresh")}</span><strong>{opportunityRefreshDate}</strong></div><div className="top-actions"><div className="global-search"><span>⌕</span><input aria-label={tr(lang,"全局搜索","Global search")} placeholder={tr(lang,"搜索项目、客户或伙伴","Search projects, customers or partners")} value={search} onChange={e=>setSearch(e.target.value)}/><kbd>⌘ K</kbd></div><GuideLink lang={lang}/><ReadingToggle lang={lang}/><button className="notification">◦<i></i></button><button className="language" aria-label={tr(lang,"切换为英文","Switch to Chinese")} onClick={()=>setLang(lang==='zh'?'en':'zh')}>{lang==='zh'?'中 / EN':'EN / 中'}</button></div></header>
       <div className="content">
         {missingSections.length > 0 && <div role="alert" className="delivery-notice pending">
           <span>{tr(lang,"部分数据未能加载，相关统计可能不完整。","Some data could not load. Totals may be incomplete.")}

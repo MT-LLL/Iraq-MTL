@@ -1,5 +1,7 @@
 "use client";
 
+import { GuideLink } from "./GuideLink";
+import { useInterfaceLanguage } from "./InterfaceLanguage";
 import { LogoutButton } from "./LogoutButton";
 import { ReadingToggle } from "./ReadingToggle";
 
@@ -37,7 +39,7 @@ export type PartnerOpportunityView = {
 type Profile = { name: string; organization: string };
 
 export function PartnerPortal({ profile, items, latestOpportunityRefreshAt }: { profile: Profile; items: PartnerOpportunityView[]; latestOpportunityRefreshAt: string | null }) {
-  const [lang, setLang] = useState<"zh" | "en">("zh");
+  const [lang, setLang] = useInterfaceLanguage();
   const [search, setSearch] = useState("");
   const [country, setCountry] = useState("all");
   const [selectedId, setSelectedId] = useState(items[0]?.id ?? "");
@@ -57,7 +59,7 @@ export function PartnerPortal({ profile, items, latestOpportunityRefreshAt }: { 
     <header className="partner-portal-topbar">
       <div className="partner-portal-brand"><span>MT</span><div><strong>{t("伊拉克代表处面向伙伴MTL营销作战平台","Iraq Partner MTL Marketing War-room")}</strong><small>PARTNER COLLABORATION PORTAL</small></div></div>
       <div className="opportunity-refresh-date partner-refresh-date" title={t("最近一次成功的 MEED 机会点同步日期","Date of the latest successful MEED opportunity sync")}><span className="refresh-date-dot" aria-hidden="true"/><span>{t("最新机会点更新","Latest opportunity refresh")}</span><strong>{opportunityRefreshDate}</strong></div>
-      <div className="partner-portal-user"><div><strong>{profile.name}</strong><small>{profile.organization} · {t("已批准伙伴","Approved partner")}</small></div><ReadingToggle lang={lang}/><button onClick={() => setLang(lang === "zh" ? "en" : "zh")}>{lang === "zh" ? "中 / EN" : "EN / 中"}</button><LogoutButton lang={lang}/></div>
+      <div className="partner-portal-user"><div><strong>{profile.name}</strong><small>{profile.organization} · {t("已批准伙伴","Approved partner")}</small></div><GuideLink lang={lang}/><ReadingToggle lang={lang}/><button onClick={() => setLang(lang === "zh" ? "en" : "zh")}>{lang === "zh" ? "中 / EN" : "EN / 中"}</button><LogoutButton lang={lang}/></div>
     </header>
     <main className="partner-portal-main">
       <section className="partner-portal-hero"><div><span>PARTNER-SAFE LEAD DESK</span><h1>{t("伙伴线索协同台","Partner Lead Collaboration")}</h1><p>{t("仅展示经批准的公开项目范围、关键节点、联系方式、采购入口和华为方案方向。内部评分、竞争策略、Owner及其他伙伴信息不会下发到你的浏览器。","Only approved public scope, milestones, contacts, procurement entry and Huawei solution directions are shown. Internal scores, competition strategy, owner and other-partner data are not delivered to your browser.")}</p></div><div><strong>{items.length}</strong><small>{t("伙伴安全线索","partner-safe leads")}</small></div></section>

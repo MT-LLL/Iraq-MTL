@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { LanguageProvider } from "./InterfaceLanguage";
+import { languageCookie, preferredLanguage } from "./interface-language";
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -29,6 +31,8 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="zh-CN"><body><script dangerouslySetInnerHTML={{__html:"window.addEventListener('pageshow',function(e){if(e.persisted)location.reload()})"}}/>{children}</body></html>;
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const [jar, request] = await Promise.all([cookies(), headers()]);
+  const language = preferredLanguage(jar.get(languageCookie)?.value, request.get("accept-language"));
+  return <html lang={language === "zh" ? "zh-CN" : "en"}><body><script dangerouslySetInnerHTML={{__html:"window.addEventListener('pageshow',function(e){if(e.persisted)location.reload()})"}}/><LanguageProvider language={language}>{children}</LanguageProvider></body></html>;
 }
