@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { releaseV2, countrySourceStrategies, enrichmentFieldMatrix, enrichmentSourcePlaybook, huaweiOfficialSolutionCatalog, type IndustryDispatchOwner, marketingContentLibrary, meedAudit, meedLatestIngestion, meedLiveVerification, opportunities, opportunityRadarLayers, partnerDirectory as demoDirectory, sourceConnectorConfig, sourceCoverage, sourceKeywordLibrary, sourceScanCadencePlan, type Country, type MarketingContent, type MarketingContentType, type Opportunity, type PartnerDirectoryEntry, type Priority } from "./data";
 import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportunity, decideRegistration, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPendingRegistrations, getSourceScanRunCount, getSourceScanRuns, getLatestOpportunityRefreshAt, recordPush, respondLeadDistribution, saveOpportunityView, setOpportunityTracking, type CollaborationActivityView, type LeadDistributionView, type OpportunityTrackingView, type PendingRegistrationView, type PushJobView, type SourceScanRunView } from "./actions";
+import { AccountList, AccountHistory } from "./AccountManagement";
 import { ScopeFields } from "./ScopeFields";
 import { validScope, type AccessScope } from "./access-scope";
 import type { AppProfile } from "./AccountGate";
@@ -21,6 +22,7 @@ import { OpportunityTabs, type OpportunityTab } from "./OpportunityTabs";
 import { EPlusDialog } from "./EPlusDialog";
 import { outcomeLabels, type EPlusOutcome } from "./eplus";
 import { ReadingToggle } from "./ReadingToggle";
+import { useAccessRefresh } from "./useAccessRefresh";
 import { GuideLink } from "./GuideLink";
 import { useInterfaceLanguage } from "./InterfaceLanguage";
 import { LogoutButton } from "./LogoutButton";
@@ -968,52 +970,191 @@ function EmailPushView({ lang, items, canInternal, deliveryStatus, pushJobs, onC
   </div>;
 }
 
-export function ApprovalsView({ lang, queue, onQueueChange, onRefresh, refreshing, onToast }: { lang: Lang; queue: PendingRegistrationView[]; onQueueChange: (queue: PendingRegistrationView[]) => void; onRefresh: () => void; refreshing: boolean; onToast: (message: string) => void }) {
-  const [edits,setEdits] = useState<Record<string,AccessScope>>({});
-  const [confirmed,setConfirmed] = useState<Record<string,boolean>>({});
-  const [saving,setSaving] = useState(false);
-  async function decide(user:PendingRegistrationView, approve:boolean) {
+export function ApprovalsView({
+  lang,
+  queue,
+  onQueueChange,
+  onRefresh,
+  refreshing,
+  onToast,
+}: {
+  lang: Lang;
+  queue: PendingRegistrationView[];
+  onQueueChange: (queue: PendingRegistrationView[]) => void;
+  onRefresh: () => void;
+  refreshing: boolean;
+  onToast: (message: string) => void;
+}) {
+  const [tab, setTab] = useState<"queue" | "accounts" | "history">("queue");
+  const [subject, setSubject] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const keyOf = (user: PendingRegistrationView) => user.id + "-" + user.createdAt;
+  const [edits, setEdits] = useState<Record<string, AccessScope>>({});
+  const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
+  const [saving, setSaving] = useState(false);
+  async function decide(user: PendingRegistrationView, approve: boolean) {
     setSaving(true);
     try {
-      await decideRegistration(user.id, approve ? "approved" : "needs_info", user.identityType, edits[user.id] ?? {countryScope:user.countryScope,industryScope:user.industryScope});
-      onQueueChange(queue.filter(item => item.id !== user.id));
-      onToast(user.name + (approve ? tr(lang," 已批准"," approved") : tr(lang," 已退回补充"," returned for more information")));
+      await decideRegistration(
+        user.id,
+        approve ? "approved" : "needs_info",
+        user.identityType,
+        edits[keyOf(user)] ?? { countryScope: user.countryScope, industryScope: user.industryScope },
+        notes[keyOf(user)] ?? "",
+        user.createdAt,
+      );
+      onQueueChange(queue.filter((item) => item.id !== user.id));
+      onToast(
+        user.name +
+          (approve ? tr(lang, " 已批准", " approved") : tr(lang, " 已退回补充", " returned for more information")),
+      );
     } catch {
-      onToast(tr(lang,"审核未完成，请刷新后核对申请状态。","Review failed. Refresh the queue to check the request."));
+      onToast(
+        tr(lang, "审核未完成，请刷新后核对申请状态。", "Review failed. Refresh the queue to check the request."),
+      );
       onRefresh();
-    } finally { setSaving(false); }
+    } finally {
+      setSaving(false);
+    }
   }
-  return <div className="workspace-view">
-    <div className="view-intro"><div><span className="section-kicker">ACCESS CONTROL</span>
-      <h1>{tr(lang,"账户审批","Account Approval")}</h1>
-      <p>{tr(lang,"请核验申请人身份。PSM 只能访问批准范围内分发给本人的机会。","Verify identities. PSMs can access only their own assignments in approved countries and industries.")}</p>
-    </div></div>
-    <section className="panel approval-panel">
-      <div className="panel-head"><h2>{tr(lang,"注册审核待办","Registration review queue")} · {queue.length}</h2>
-        <button onClick={onRefresh} disabled={refreshing || saving}>{tr(lang,"刷新","Refresh")}</button>
+  return (
+    <div className="workspace-view">
+      <div className="view-intro">
+        <div>
+          <span className="section-kicker">ACCESS CONTROL</span>
+          <h1>{tr(lang, "账户审批", "Account Approval")}</h1>
+          <p>
+            {tr(
+              lang,
+              "请核验申请人身份。PSM 只能访问批准范围内分发给本人的机会。",
+              "Verify identities. PSMs can access only their own assignments in approved countries and industries.",
+            )}
+          </p>
+        </div>
       </div>
-      {!queue.length && <p>{tr(lang,"暂无待审批账号","No pending applications")}</p>}
-      {queue.map(user=>{
-        const admin = user.identityType === "huawei_admin";
-        const psm = user.identityType === "psm";
-        const scope = edits[user.id] ?? {countryScope:user.countryScope,industryScope:user.industryScope};
-        const role = admin ? tr(lang,"系统管理员","Administrator") : psm ? "PSM" :
-          user.identityType === "partner" ? tr(lang,"伙伴","Partner") : tr(lang,"内部员工","Internal employee");
-        return <article className="access-review" key={user.id}>
-          <h3>{user.name} · {role}</h3>
-          <p>{user.organization} · {user.email} · {baghdadDate(user.createdAt)}</p>
-          {psm && <ScopeFields value={scope} zh={lang==="zh"} change={value=>setEdits({...edits,[user.id]:value})}/>}
-          {admin && <label><input type="checkbox" checked={!!confirmed[user.id]} onChange={e=>setConfirmed({...confirmed,[user.id]:e.target.checked})}/>
-            {tr(lang," 确认授予全部数据访问权和账户审批权"," Confirm full data access and account approval privileges")}</label>}
-          <div className="fu-tabs">
-            <button disabled={saving} onClick={()=>decide(user,false)}>{tr(lang,"退回补充","Request information")}</button>
-            <button className="primary" disabled={saving || (psm && !validScope(scope)) || (admin && !confirmed[user.id])}
-              onClick={()=>decide(user,true)}>{tr(lang,"批准申请","Approve")}</button>
+      <div className="access-tabs">
+        {(["queue", "accounts", "history"] as const).map((id) => (
+          <button
+            key={id}
+            disabled={saving}
+            aria-pressed={tab === id}
+            onClick={() => {
+              setSubject(null);
+              setTab(id);
+            }}
+          >
+            {id === "queue"
+              ? tr(lang, "注册审核待办", "Review queue") + " · " + queue.length
+              : id === "accounts"
+                ? tr(lang, "全部账号", "All accounts")
+                : tr(lang, "审批记录", "Approval history")}
+          </button>
+        ))}
+      </div>
+      {tab === "accounts" && (
+        <AccountList
+          zh={lang === "zh"}
+          onToast={onToast}
+          review={() => {
+            setTab("queue");
+            onRefresh();
+          }}
+          history={(user) => {
+            setSubject(user);
+            setTab("history");
+          }}
+        />
+      )}
+      {tab === "history" && (
+        <AccountHistory
+          key={subject?.id ?? "all"}
+          zh={lang === "zh"}
+          user={subject}
+          clear={() => setSubject(null)}
+        />
+      )}
+      {tab === "queue" && (
+        <section className="panel approval-panel">
+          <div className="panel-head">
+            <h2>
+              {tr(lang, "注册审核待办", "Registration review queue")} · {queue.length}
+            </h2>
+            <button onClick={onRefresh} disabled={refreshing || saving}>
+              {tr(lang, "刷新", "Refresh")}
+            </button>
           </div>
-        </article>;
-      })}
-    </section>
-  </div>;
+          {!queue.length && <p>{tr(lang, "暂无待审批账号", "No pending applications")}</p>}
+          {queue.map((user) => {
+            const admin = user.identityType === "huawei_admin";
+            const psm = user.identityType === "psm";
+            const scope = edits[keyOf(user)] ?? {
+              countryScope: user.countryScope,
+              industryScope: user.industryScope,
+            };
+            const role = admin
+              ? tr(lang, "系统管理员", "Administrator")
+              : psm
+                ? "PSM"
+                : user.identityType === "partner"
+                  ? tr(lang, "伙伴", "Partner")
+                  : tr(lang, "内部员工", "Internal employee");
+            return (
+              <article className="access-review" key={keyOf(user)}>
+                <h3>
+                  {user.name} · {role}
+                </h3>
+                <p>
+                  {user.organization} · {user.email} · {baghdadDate(user.createdAt)}
+                </p>
+                {psm && (
+                  <ScopeFields
+                    value={scope}
+                    zh={lang === "zh"}
+                    change={(value) => setEdits({ ...edits, [keyOf(user)]: value })}
+                  />
+                )}
+                <label className="review-note">
+                  {tr(lang, "审批备注（选填，仅管理员可见）", "Review note (optional, admins only)")}
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={notes[keyOf(user)] ?? ""}
+                    onChange={(e) => setNotes({ ...notes, [keyOf(user)]: e.target.value })}
+                  />
+                </label>
+                {admin && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={!!confirmed[keyOf(user)]}
+                      onChange={(e) => setConfirmed({ ...confirmed, [keyOf(user)]: e.target.checked })}
+                    />
+                    {tr(
+                      lang,
+                      " 确认授予全部数据访问权和账户审批权",
+                      " Confirm full data access and account approval privileges",
+                    )}
+                  </label>
+                )}
+                <div className="fu-tabs">
+                  <button disabled={saving} onClick={() => decide(user, false)}>
+                    {tr(lang, "退回补充", "Request information")}
+                  </button>
+                  <button
+                    className="primary"
+                    disabled={saving || (psm && !validScope(scope)) || (admin && !confirmed[keyOf(user)])}
+                    onClick={() => decide(user, true)}
+                  >
+                    {tr(lang, "批准申请", "Approve")}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      )}
+    </div>
+  );
 }
 
 function ImportsView({ lang, scanRuns, onRefreshScans, onManualImport, onTemplateExport }: { lang: Lang; scanRuns: SourceScanRunView[]; onRefreshScans: () => void; onManualImport: () => void; onTemplateExport: () => void }) {
@@ -1826,6 +1967,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
   const dispatched = useMemo(() => dispatchedOpportunityIds(leadDistributions, trackingById), [leadDistributions, trackingById]);
   const activeOpportunities = useMemo(() => allOpportunities.filter(item => isTracked(trackingById.get(item.id))), [allOpportunities, trackingById]);
   const rankedActiveOpportunities = useMemo(() => [...activeOpportunities].sort((a, b) => b.score - a.score || priorityRank[a.priority] - priorityRank[b.priority]), [activeOpportunities]);
+  useAccessRefresh(profile);
   const [lang, setLang] = useInterfaceLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -2115,7 +2257,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
     return <button key={item.id} className={view === item.id ? "active" : ""}
       aria-current={view === item.id ? "page" : undefined}
       onClick={() => { setMenuOpen(false); setDispatchTarget(""); setView(item.id); setDetailOrigin(null); }}>
-      <span>{item.glyph}</span>{lang === "zh" ? item.zh : item.en}{badge && <em>{badge}</em>}
+      <span aria-hidden="true">{item.glyph}</span><b>{lang === "zh" ? item.zh : item.en}</b>{badge && <em>{badge}</em>}
     </button>;
   };
   const opportunityRefreshDate = latestRefreshAt
@@ -2123,17 +2265,17 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
     : tr(lang, "暂无记录", "No record");
 
   const sidebarLabel = sidebarCollapsed ? tr(lang,"展开侧栏","Show sidebar") : tr(lang,"收起侧栏","Hide sidebar");
-  return <PartnerDirectoryContext.Provider value={directory}><div className="app-shell" data-sidebar-collapsed={sidebarCollapsed}>
+  return <PartnerDirectoryContext.Provider value={directory}><div className="app-shell" lang={lang} data-sidebar-collapsed={sidebarCollapsed}>
     {menuOpen && <button className="menu-scrim" aria-label={tr(lang, "关闭菜单", "Close menu")} onClick={() => setMenuOpen(false)} />}
     <aside className="sidebar" id="navigation" data-open={menuOpen} onKeyDown={event => {
       if (event.key === "Escape") setMenuOpen(false);
     }}>
-      <div className="brand"><span>MT</span><div><strong>{tr(lang,PLATFORM_ZH,PLATFORM_EN)}</strong><small>{PLATFORM_EN}</small></div></div>
+      <div className="brand"><span>MT</span><div><strong>{tr(lang,PLATFORM_ZH,PLATFORM_EN)}</strong></div></div>
       <div className="pilot-chip"><i></i><span>Iraq Rep Office</span><em>MTL</em></div>
       <nav>{visibleNav.filter(item => item.id !== "updates").map(renderNavItem)}</nav>
       <div className="sidebar-bottom">
-        <button onClick={()=>{setMenuOpen(false);setCatalogOpen(true)}}><span>⌘</span>{tr(lang,"方案目录","Solution Catalog")}<em>{huaweiOfficialSolutionCatalog.length}</em></button>
-        {canInternal && <button onClick={()=>{setMenuOpen(false);setSettingsOpen(true)}}><span>◌</span>{tr(lang,"系统设置","Settings")}<em className={deliveryStatus.email&&deliveryStatus.sms?'ok':'warn'}>{deliveryStatus.email&&deliveryStatus.sms?'✓':'!'}</em></button>}
+        <button onClick={()=>{setMenuOpen(false);setCatalogOpen(true)}}><span>⌘</span><b>{tr(lang,"方案目录","Solution Catalog")}</b><em>{huaweiOfficialSolutionCatalog.length}</em></button>
+        {canInternal && <button onClick={()=>{setMenuOpen(false);setSettingsOpen(true)}}><span>◌</span><b>{tr(lang,"系统设置","Settings")}</b><em className={deliveryStatus.email&&deliveryStatus.sms?'ok':'warn'}>{deliveryStatus.email&&deliveryStatus.sms?'✓':'!'}</em></button>}
         {visibleNav.filter(item => item.id === "updates").map(renderNavItem)}
         <div className="user-card"><span className="avatar">{profile.name.split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase()}</span><div className="user-card-info"><strong>{profile.name}</strong><small>{isPartnerUser ? tr(lang,'伙伴安全视图','Partner-safe view') : profile.identityType === "huawei_admin" ? tr(lang,'华为管理员视图','Huawei admin view') : tr(lang,'华为员工视图','Huawei staff view')}</small><LogoutButton lang={lang}/></div><em>{profile.identityType === "partner" ? "SAFE" : "OPEN"}</em></div></div>
     </aside>

@@ -10,6 +10,8 @@ import { renderReport } from "./report-render";
 import { internalPartnerDirectory } from "./internal-resources";
 import { receiptOrigin } from "./receipt-url";
 import { inScope, scopeOf, validScope, type AccessScope } from "./access-scope";
+import { alias } from "drizzle-orm/sqlite-core";
+import { accountEvents, accountRoles, grantOf, historyDetails, type AccountEdit, type AccountHistoryQuery, type Grant } from "./account-access";
 import { psmAccess } from "./psm-access";
 import { feedbackForm, feedbackInbox, writeFeedback, type FeedbackQuery } from "./psm-feedback";
 import { readPartnerProgress, readLockLedger, writePartnerLock, type LockQuery, type LockEdit } from "./partner-locks";
@@ -387,21 +389,215 @@ export async function submitRegistration(input: {
   return { ok: true, status: bootstrapAdmin ? "approved" : "pending" };
 }
 
-export async function decideRegistration(userId: string, decision: "approved" | "needs_info", role: string, scope?: AccessScope) {
-  const { profile, db } = await currentIdentity();
-  if (!profile || profile.status !== "approved" || profile.identityType !== "huawei_admin" || profile.id === userId)
+export async function getSessionAccess() {
+  const { profile } = await currentIdentity();
+  return profile ? { id: profile.id, ...grantOf(profile) } : null;
+}
+
+async function accountAdmin() {
+  const { profile, auth, db } = await currentIdentity();
+  if (!auth || profile?.status !== "approved" || profile.identityType !== "huawei_admin")
     throw new Error("FORBIDDEN");
-  if (!["approved","needs_info"].includes(decision) || !["partner","psm","huawei_admin","huawei_cn","huawei_local"].includes(role))
-    throw new Error("INVALID_DECISION");
-  const psm = role === "psm" && decision === "approved";
-  if (psm && (!scope || !validScope(scope))) throw new Error("INVALID_SCOPE");
-  const now = new Date();
-  const grant = psm && scope ? {countryScope:JSON.stringify(scope.countryScope),industryScope:JSON.stringify(scope.industryScope)} : {};
-  const result = await db.update(users).set({ ...grant, status: decision, approvedBy: profile.id, approvedAt: decision === "approved" ? now : null })
-    .where(and(eq(users.id,userId),eq(users.status,"pending"),eq(users.identityType,role))).run();
+  return { profile, db, email: auth.email.trim().toLowerCase() };
+}
+
+function accountLock(admin: Awaited<ReturnType<typeof accountAdmin>>, row: StoredUser) {
+  if (row.id === admin.profile.id || row.email?.toLowerCase() === admin.email) return "self";
+  if (row.id === adminLinkUserId || (row.email && isConfiguredAdminEmail(row.email))) return "configured";
+  if (row.status !== "approved" && row.status !== "disabled") return "review";
+  return null;
+}
+
+function accountVersion(row: StoredUser) {
+  return JSON.stringify([
+    row.createdAt.getTime(),
+    row.email,
+    row.status,
+    row.identityType,
+    row.countryScope,
+    row.industryScope,
+  ]);
+}
+
+export async function getManagedAccounts() {
+  const admin = await accountAdmin();
+  const rows = await admin.db.select().from(users).orderBy(desc(users.createdAt), users.id);
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    email: row.email ?? "",
+    organization: row.organization,
+    ...grantOf(row),
+    lock: accountLock(admin, row),
+    version: accountVersion(row),
+  }));
+}
+
+export async function getAccountHistory(query: AccountHistoryQuery) {
+  const { db } = await accountAdmin();
+  if (
+    !Number.isSafeInteger(query.page) ||
+    query.page < 1 ||
+    typeof query.search !== "string" ||
+    (query.action && !Object.hasOwn(accountEvents, query.action))
+  )
+    throw new Error("INVALID_QUERY");
+  const actor = alias(users, "reviewer");
+  const term = query.search.trim().toLowerCase().slice(0, 160);
+  const size = 20;
+  const rows = await db
+    .select({
+      id: auditLogs.id,
+      userId: auditLogs.entityId,
+      name: users.name,
+      email: users.email,
+      actorId: auditLogs.actorId,
+      actorName: sql<string | null>`${actor.name}`.as("reviewer_name"),
+      actorEmail: sql<string | null>`${actor.email}`.as("reviewer_email"),
+      action: auditLogs.action,
+      at: auditLogs.createdAt,
+      metadata: auditLogs.metadata,
+    })
+    .from(auditLogs)
+    .leftJoin(users, eq(users.id, auditLogs.entityId))
+    .leftJoin(actor, eq(actor.id, auditLogs.actorId))
+    .where(
+      and(
+        eq(auditLogs.entityType, "user"),
+        inArray(auditLogs.action, query.action ? [query.action] : Object.keys(accountEvents)),
+        query.userId ? eq(auditLogs.entityId, query.userId) : undefined,
+        term
+          ? sql`instr(lower(coalesce(${users.name},'') || ' ' || coalesce(${users.email},'') || ' ' ||
+        coalesce(${actor.name},'') || ' ' || coalesce(${actor.email},'')), ${term}) > 0`
+          : undefined,
+      ),
+    )
+    .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+    .limit(size + 1)
+    .offset((query.page - 1) * size);
+  return {
+    more: rows.length > size,
+    rows: rows.slice(0, size).map(({ metadata, at, ...row }) => ({
+      ...row,
+      at: at.getTime(),
+      ...historyDetails(row.action, metadata),
+    })),
+  };
+}
+
+async function writeAccountDecision(
+  admin: Awaited<ReturnType<typeof accountAdmin>>,
+  row: StoredUser,
+  action: keyof typeof accountEvents,
+  after: Grant,
+  note: string,
+) {
+  if (typeof note !== "string" || note.length > 500) throw new Error("INVALID_NOTE");
+  const event = crypto.randomUUID();
+  const now = Date.now();
+  const review = action.startsWith("registration.");
+  const metadata = JSON.stringify({ v: 2, before: grantOf(row), after, note: note.trim() });
+  // Check both parties inside the atomic batch. A stale editor cannot overwrite
+  // another decision, and an audit failure must never leave a changed grant.
+  const [, result] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO audit_logs (id,actor_id,action,entity_type,entity_id,metadata,created_at)
+      SELECT ?,a.id,?,'user',u.id,?,? FROM users u JOIN users a ON a.id=?
+      WHERE a.id<>u.id AND a.status='approved' AND a.identity_type='huawei_admin'
+        AND u.id=? AND u.email IS ? AND u.created_at=? AND u.status=? AND u.identity_type=?
+        AND u.country_scope=? AND u.industry_scope=?`,
+    ).bind(
+      event,
+      action,
+      metadata,
+      now,
+      admin.profile.id,
+      row.id,
+      row.email,
+      row.createdAt.getTime(),
+      row.status,
+      row.identityType,
+      row.countryScope,
+      row.industryScope,
+    ),
+    env.DB.prepare(
+      `UPDATE users SET identity_type=?,status=?,country_scope=?,industry_scope=?,
+      approved_by=CASE WHEN ? THEN ? ELSE approved_by END,
+      approved_at=CASE WHEN ? THEN ? ELSE approved_at END
+      WHERE id=(SELECT entity_id FROM audit_logs WHERE id=?)`,
+    ).bind(
+      after.identityType,
+      after.status,
+      JSON.stringify(after.countryScope),
+      JSON.stringify(after.industryScope),
+      Number(review),
+      admin.profile.id,
+      Number(review),
+      after.status === "approved" ? now : null,
+      event,
+    ),
+  ]);
   if (!result.meta.changes) throw new Error("STALE_APPLICATION");
-  await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: profile.id, action: `registration.${decision}`, entityType: "user", entityId: userId, metadata: JSON.stringify({ role, ...grant }), createdAt: now });
   return { ok: true };
+}
+
+export async function decideRegistration(
+  userId: string,
+  decision: "approved" | "needs_info",
+  role: string,
+  scope?: AccessScope,
+  note = "",
+  submittedAt?: number,
+) {
+  const admin = await accountAdmin();
+  if (admin.profile.id === userId) throw new Error("FORBIDDEN");
+  if (!["approved", "needs_info"].includes(decision) || !Object.hasOwn(accountRoles, role))
+    throw new Error("INVALID_DECISION");
+  const [row] = await admin.db.select().from(users).where(eq(users.id, userId));
+  if (
+    !row ||
+    row.status !== "pending" ||
+    row.identityType !== role ||
+    (submittedAt !== undefined && row.createdAt.getTime() !== submittedAt)
+  )
+    throw new Error("STALE_APPLICATION");
+  if (accountLock(admin, row) !== "review") throw new Error("FORBIDDEN");
+  const after = { ...grantOf(row), status: decision };
+  if (role === "psm" && decision === "approved") {
+    if (!scope || !validScope(scope)) throw new Error("INVALID_SCOPE");
+    after.countryScope = scope.countryScope;
+    after.industryScope = scope.industryScope;
+  }
+  return writeAccountDecision(admin, row, `registration.${decision}`, after, note);
+}
+
+export async function updateAccountAccess(input: AccountEdit) {
+  const admin = await accountAdmin();
+  if (
+    typeof input.identityType !== "string" ||
+    !Object.hasOwn(accountRoles, input.identityType) ||
+    !["approved", "disabled"].includes(input.status)
+  )
+    throw new Error("INVALID_DECISION");
+  const [row] = await admin.db.select().from(users).where(eq(users.id, input.id));
+  if (!row || accountLock(admin, row)) throw new Error("FORBIDDEN");
+  if (accountVersion(row) !== input.version) throw new Error("STALE_APPLICATION");
+  const psm = input.identityType === "psm";
+  if (psm && !validScope(input)) throw new Error("INVALID_SCOPE");
+  const after = {
+    identityType: input.identityType,
+    status: input.status,
+    countryScope: psm ? input.countryScope : [],
+    industryScope: psm ? input.industryScope : [],
+  };
+  const action =
+    row.status === after.status
+      ? "account.updated"
+      : after.status === "disabled"
+        ? "account.disabled"
+        : "account.enabled";
+  if (JSON.stringify(grantOf(row)) === JSON.stringify(after)) throw new Error("NO_CHANGE");
+  return writeAccountDecision(admin, row, action, after, input.note);
 }
 
 export async function saveOpportunityView(input: { name: string; filters: Record<string, string> }) {
