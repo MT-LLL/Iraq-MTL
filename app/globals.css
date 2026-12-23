@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./overview.css";
+@import "./psm.css";
 
 :root {
   --ink: #102a3b;

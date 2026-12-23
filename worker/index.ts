@@ -1,3 +1,4 @@
+import { logoutResponse } from "./logout";
 import { recordScheduledWeeklyReports } from "./weekly";
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
@@ -33,13 +34,7 @@ const worker = {
     const url = new URL(request.url);
 
     if (url.pathname === "/signout-with-chatgpt") {
-      return new Response(null, {
-        status: 302,
-        headers: {
-          location: new URL("/cdn-cgi/access/logout", url).toString(),
-          "set-cookie": "mssd_admin_link=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax; Secure",
-        },
-      });
+      return logoutResponse(url, env.CF_ACCESS_TEAM_DOMAIN);
     }
 
     if (isLegacyAuthPath(url.pathname)) {
@@ -81,7 +76,7 @@ function isLegacyAuthPath(pathname: string) {
 }
 
 function safeReturnTo(value: string | null) {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/";
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
   return value;
 }
 

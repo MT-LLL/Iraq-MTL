@@ -30,5 +30,5 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="zh-CN"><body>{children}</body></html>;
+  return <html lang="zh-CN"><body><script dangerouslySetInnerHTML={{__html:"window.addEventListener('pageshow',function(e){if(e.persisted)location.reload()})"}}/>{children}</body></html>;
 }

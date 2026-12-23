@@ -1,0 +1,298 @@
+.session-links {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.account-card .session-links,
+.partner-ack-shell .session-links {
+  margin: 8px 0;
+}
+.account-card .session-links a,
+.partner-ack-shell .session-links a,
+.detail-session .session-links a {
+  color: #096760;
+  border-color: #a8cfc8;
+  margin: 0;
+  font-weight: 600;
+}
+.access-screen.account-screen {
+  grid-template-columns: minmax(0, 1fr) minmax(480px, 1.25fr);
+}
+.access-screen .registration-card {
+  width: min(650px, calc(100% - 32px));
+  padding: 24px;
+  margin: 24px 0;
+  overflow-wrap: anywhere;
+}
+.access-screen .registration-card label {
+  margin-top: 8px;
+}
+.scope-fields fieldset {
+  border: 0;
+  margin-top: 14px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.scope-fields legend {
+  color: #46616c;
+  font-size: var(--text-copy);
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+.scope-fields fieldset label,
+.registration-card .scope-fields fieldset label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border: 1px solid #d4e3e5;
+  color: #284d56;
+  font-size: var(--text-copy);
+  border-radius: 7px;
+  cursor: pointer;
+  margin: 0;
+}
+.scope-fields fieldset label:has(:checked) {
+  background: #e1f5ef;
+  color: #05675a;
+  border-color: #71b8aa;
+}
+.scope-fields label input[type="checkbox"],
+.access-review input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #07776f;
+}
+.access-review {
+  padding: 18px;
+  border: 1px solid #d6e5e6;
+  border-radius: 12px;
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.access-review h3 {
+  font-weight: 750;
+  font-size: 1.1rem;
+}
+.access-review p {
+  margin: 6px 0 14px;
+  color: #4f6971;
+}
+.access-review > label {
+  color: #9a3819;
+  font-weight: 700;
+}
+.access-review .fu-tabs {
+  margin-bottom: 0;
+}
+.access-review button {
+  padding: 9px 16px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.access-review button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.psm-workspace {
+  min-height: 100vh;
+  background: #f2f6f7;
+  color: #123443;
+}
+.psm-bar,
+.psm-content nav,
+.psm-scope,
+.dispatch-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.psm-bar {
+  padding: 14px max(4%, calc((100% - 1440px) / 2));
+  background: #0c2b3c;
+  color: white;
+  gap: 16px;
+}
+.psm-bar strong {
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  margin-right: auto;
+}
+.psm-bar strong span {
+  color: #72dfcb;
+}
+.psm-bar button,
+.psm-bar .session-links a {
+  margin: 0;
+  background: #ffffff09;
+  border: 1px solid #ffffff42;
+  color: white;
+  padding: 6px 10px;
+  border-radius: 7px;
+}
+.psm-bar button:hover,
+.psm-bar .session-links a:hover {
+  background: #ffffff20;
+}
+.psm-content {
+  width: min(92%, 1440px);
+  margin: auto;
+  padding: 20px 0 50px;
+}
+.psm-content nav {
+  border-bottom: 1px solid #c7dada;
+  gap: 20px;
+}
+.psm-content nav button {
+  font-size: 1.15rem;
+  font-weight: 700;
+  padding: 10px 4px;
+  color: #567280;
+  border-bottom: 3px solid transparent;
+}
+.psm-content nav button[aria-pressed="true"] {
+  color: #056a61;
+  border-color: #038576;
+}
+.psm-scope {
+  margin: 16px 0;
+  font-size: var(--text-copy);
+  color: #4d6874;
+}
+.psm-scope span {
+  color: #15545d;
+  background: #e0eced;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.psm-content .fu-panel {
+  padding: clamp(14px, 2.2vw, 32px);
+}
+.psm-content .fu-panel header > .fu-next {
+  color: white;
+  background: #086f67;
+  padding: 10px 16px;
+  border: none;
+}
+.psm-content .fu-panel header > .fu-next:disabled {
+  opacity: 0.6;
+}
+.psm-toast {
+  position: fixed;
+  z-index: 9999;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 32px;
+  background: #102e41;
+  color: white;
+  padding: 14px 20px;
+  border-radius: 12px;
+}
+.fu-panel .radar-dates {
+  margin: 14px 0;
+  flex-wrap: wrap;
+}
+.fu-panel .radar-dates button[aria-pressed="true"] {
+  background: #12495a;
+  color: white;
+  border-color: #12495a;
+}
+.dispatch-link {
+  justify-content: space-between;
+  margin: 4px 0 8px;
+}
+.dispatch-link a {
+  color: #105470;
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+.dispatch-link a:hover strong {
+  text-decoration: underline;
+}
+.dispatch-link a small {
+  display: block;
+  color: #087369;
+  margin-top: 4px;
+  font-size: var(--text-copy);
+}
+.fu-panel .fu-task > div:first-child {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 850px) {
+  .access-screen.account-screen {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+  }
+  .access-screen .registration-card {
+    padding: 16px;
+  }
+  .psm-bar {
+    gap: 9px;
+    font-size: var(--text-copy);
+  }
+  .psm-content .fu-panel header,
+  .psm-content .radar-date-inputs {
+    flex-wrap: wrap;
+  }
+  .psm-content nav {
+    gap: 10px;
+  }
+  .psm-content nav button {
+    font-size: 1rem;
+  }
+}
+
+.detail-record {
+  padding: 22px;
+  margin-top: 16px;
+  border-radius: 18px;
+  border: 1px solid #dce9e6;
+  background: white;
+  line-height: 1.6;
+}
+.detail-record h2 {
+  color: #08746c;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.detail-record dl div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0;
+}
+.detail-record dt {
+  color: #57717a;
+}
+.detail-record dd {
+  margin: 0;
+  font-weight: 600;
+}
+.detail-record details {
+  border-top: 1px solid #dce9e6;
+  padding: 12px 0;
+}
+.detail-record summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.detail-record p {
+  margin: 10px 0 0;
+  color: #34515b;
+}
+@media (max-width: 480px) {
+  .registration-card .registration-flow {
+    grid-template-columns: 1fr 1fr;
+  }
+}
