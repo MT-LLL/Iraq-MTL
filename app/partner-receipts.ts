@@ -28,12 +28,15 @@ export type ReceiptPage = {
 
 const pageSize = 10;
 
-export function receiptQuery(filter = "") {
+export function receiptQuery(filter = "", scoped = false) {
   return `WITH jobs AS (
     SELECT j.id, j.actor_id, j.recipient, j.channel, j.created_at, j.status,
       CASE WHEN json_valid(j.opportunity_ids) THEN j.opportunity_ids ELSE '[]' END ids,
       CASE WHEN json_valid(j.metadata) THEN j.metadata ELSE '{}' END meta
-    FROM push_jobs j WHERE j.audience='partner' ${filter}
+    FROM push_jobs j WHERE j.audience='partner'
+      ${scoped ? `AND json_array_length(ids)>0 AND NOT EXISTS (
+        SELECT 1 FROM json_each(ids) p WHERE p.type!='text' OR p.value NOT IN (SELECT value FROM json_each(?))
+      )` : ""} ${filter}
   ), receipts AS (
     SELECT *, coalesce(json_extract(meta,'$.acknowledgedAt'),'') acknowledgedAt,
       coalesce(json_extract(meta,'$.openedAt'),'') openedAt,
@@ -48,7 +51,7 @@ export function receiptQuery(filter = "") {
 
 // Read only the fields needed by the internal history. Do not return live receipt
 // URLs, tokens, or the full opportunity catalogue on each refresh.
-export async function readPartnerReceipts(db: D1Database, input: ReceiptQuery): Promise<ReceiptPage> {
+export async function readPartnerReceipts(db: D1Database, input: ReceiptQuery, ids?: string[]): Promise<ReceiptPage> {
   if (!receiptFilters.includes(input.status) || !Number.isSafeInteger(input.page) || input.page < 1)
     throw new Error("INVALID_RECEIPT_QUERY");
   const term = input.search.trim().slice(0, 160).toLowerCase();
@@ -57,7 +60,8 @@ export async function readPartnerReceipts(db: D1Database, input: ReceiptQuery): 
     SELECT 1 FROM json_each(CASE WHEN json_valid(j.opportunity_ids) THEN j.opportunity_ids ELSE '[]' END) p
     LEFT JOIN opportunities o ON o.id=p.value
     WHERE instr(lower(p.value), ?) OR instr(lower(o.title), ?) OR instr(lower(o.title_en), ?)))` : "";
-  const query = receiptQuery(filter);
+  if (ids) parameters.unshift(JSON.stringify(ids));
+  const query = receiptQuery(filter, !!ids);
   const groups = await db.prepare(query + " SELECT state, count(*) n FROM receipts GROUP BY state")
     .bind(...parameters).all<{ state: State; n: number }>();
   const counts = { all: 0, pending: 0, opened: 0, confirmed: 0, failed: 0, sending: 0 };

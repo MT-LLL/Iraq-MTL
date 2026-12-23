@@ -3,13 +3,13 @@ import { parseEmailRecipients } from "./email-recipients";
 import { partnerMessage } from "./partner-message";
 import { env } from "cloudflare:workers";
 import { partnerDirectory, type Opportunity } from "./data";
-import { localText as cleanLocalizedText, opportunityBrief as buildOpportunityBrief } from "./localization";
+import { bestContact, opportunityBrief as buildOpportunityBrief } from "./localization";
 
 type Audience = "internal" | "partner";
 type Channel = "email" | "sms";
 type Lang = "zh" | "en";
 type RuntimeEnv = Record<string, string | undefined>;
-type PushDeliveryContext = { pushId?: string; ackToken?: string; slaDueAt?: string };
+type PushDeliveryContext = { pushId?: string; feedbackKey?: string; ackToken?: string; slaDueAt?: string };
 type AiProvider = "kimi" | "zhipu" | "deepseek";
 
 export type NotificationConfiguration = { email: boolean; sms: boolean; ai: boolean; emailMissing: string[]; smsMissing: string[]; aiMissing: string[]; emailProvider?: "resend" | "gmail"; aiProvider?: AiProvider; aiModel?: string };
@@ -121,99 +121,117 @@ function tr(lang: Lang, zh: string, en: string) {
   return lang === "zh" ? zh : en;
 }
 
-function outlookOpportunityCard(item: Opportunity, audience: Audience, lang: Lang, ackUrl: string, siteUrl: string) {
-  const brief = buildOpportunityBrief(item, lang);
-  const title = brief.title;
-  const detailUrl = audience === "partner" ? `${ackUrl}&opportunity=${encodeURIComponent(item.id)}#opportunity-${encodeURIComponent(item.id)}` : `${siteUrl}/opportunity-detail?id=${encodeURIComponent(item.id)}&lang=${lang}`;
-  return `<a href="${escapeHtml(detailUrl)}" style="display:block;margin:0 0 8px;padding:12px 14px;border:1px solid #d8e6e2;background:#fff;color:#143946;text-decoration:none"><span style="display:inline-block;width:30px;color:#0f827b;font-weight:bold">${escapeHtml(item.priority)}</span><b>${escapeHtml(title)}</b><br/><span style="padding-left:30px;font-size:11px;line-height:18px;color:#637a80">${escapeHtml(brief.meta)} · ${tr(lang, "金额", "Value")}: ${escapeHtml(brief.value)} · ${tr(lang, "节点", "Milestone")}: ${escapeHtml(brief.deadline)} · ${tr(lang, "点击查看详情", "Click to view details")} ›</span></a>`;
-}
-
 export function buildContent(opportunities: Opportunity[], audience: Audience, actorName: string, lang: Lang, context: PushDeliveryContext = {}) {
-  if (audience === "internal") return buildInternalContent(opportunities, audience, actorName, lang, context);
+  if (audience === "internal") return buildInternalContent(opportunities, actorName, lang, context);
   if (audience !== "partner") throw new Error("INVALID_AUDIENCE");
-  const site = receiptOrigin();
   const query = new URLSearchParams({ push: context.pushId ?? "", token: context.ackToken ?? "", lang });
-  return partnerMessage(opportunities, lang, site + "/partner-ack?" + query.toString());
+  const ackUrl = receiptOrigin() + "/partner-ack?" + query.toString();
+  return partnerMessage(opportunities, lang, ackUrl);
 }
 
-function buildInternalContent(opportunities: Opportunity[], audience: Audience, actorName: string, lang: Lang, context: PushDeliveryContext = {}) {
-  const config = runtimeEnv();
-  const siteUrl = (config.MSSD_SITE_URL || "https://iraq-mtl.lihui9329.workers.dev").trim().replace(/\/+$/, "");
-  const platformZh = "伊拉克代表处面向伙伴MTL营销作战平台";
-  const platformEn = "Iraq Partner MTL Marketing War-room";
-  const ackUrl = audience === "partner" && context.pushId && context.ackToken ? `${siteUrl}/partner-ack?push=${encodeURIComponent(context.pushId)}&token=${encodeURIComponent(context.ackToken)}&lang=${lang}` : siteUrl;
-  const firstTitle = opportunities[0] ? (lang === "zh" ? opportunities[0].title : opportunities[0].titleEn) : tr(lang, "机会清单", "Opportunity list");
-  const colon = lang === "zh" ? "：" : ": ";
-  const subject = lang === "zh"
-    ? `${audience === "internal" ? "[内部经营]" : "[伙伴协同]"} ${firstTitle}${opportunities.length > 1 ? ` 等${opportunities.length}个机会` : ""}`
-    : `${audience === "internal" ? "[Internal Sales]" : "[Partner Collaboration]"} ${firstTitle}${opportunities.length > 1 ? ` and ${opportunities.length - 1} more opportunities` : ""}`;
-  const cards = opportunities.map(item => outlookOpportunityCard(item, audience, lang, ackUrl, siteUrl)).join("");
-  const partnerPackageStats = [
-    [tr(lang, "机会点", "Opportunities"), String(opportunities.length)],
-    [tr(lang, "高优先级", "P0/P1"), String(opportunities.filter(item => item.priority === "P0" || item.priority === "P1").length)],
-    [tr(lang, "匹配方案", "Solutions"), String(new Set(opportunities.flatMap(item => buildOpportunityBrief(item, lang).solutionItems.map(solution => solution.domain))).size)],
-    [tr(lang, "回执SLA", "Receipt SLA"), context.slaDueAt ? new Date(context.slaDueAt).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US") : tr(lang, "7天", "7 days")],
-  ].map(([label, value]) => `<td width="25%" valign="top" style="padding:10px;border:1px solid #2c6972;background-color:#123f49;font-family:Arial,'Microsoft YaHei',sans-serif">
-    <p style="margin:0 0 5px;font-size:10px;line-height:14px;color:#b8e5df;font-weight:bold;letter-spacing:1px">${escapeHtml(label)}</p>
-    <p style="margin:0;font-size:22px;line-height:26px;color:#ffffff;font-weight:bold">${escapeHtml(value)}</p>
-  </td>`).join("");
-  const heroNote = audience === "partner"
-    ? tr(lang, "伙伴安全版：公开项目信息、关键里程碑、华为方案匹配、联系人/采购入口和下一步动作已结构化呈现；内部评分、赢单判断、竞争策略、Owner、其他伙伴信息和华为可服务空间已脱敏。", "Partner-safe view: public project information, milestones, Huawei solution mapping, contact/procurement entry and next actions are structured; internal score, win assessment, competitive strategy, owner, other partners and Huawei addressable scope are redacted.")
-    : tr(lang, "内部经营版：包含项目分析、公开证据、华为产品方案匹配、联系人缺口、内部评分、竞争态势和下一步Owner；邮件中仍不外显华为可服务空间。", "Internal sales view: includes project analysis, public evidence, Huawei solution mapping, contact gaps, internal score, competitive landscape and next owners; Huawei addressable scope remains redacted from email.");
-  const footerNote = audience === "partner"
-    ? tr(lang, "本邮件为伙伴安全版，请仅用于项目协同和跟进。", "This partner-safe email is for project collaboration and follow-up only.")
-    : tr(lang, "本邮件含内部经营信息，请勿外转；华为可服务空间已从邮件中脱敏。", "This email contains internal sales information. Do not forward externally; Huawei addressable scope is redacted from email delivery.");
-  const html = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#eef4f2" style="border-collapse:collapse;background-color:#eef4f2">
-    <tr>
-      <td align="center" style="padding:24px 10px">
-        <table role="presentation" width="760" cellspacing="0" cellpadding="0" style="width:760px;max-width:760px;border-collapse:collapse">
-          <tr>
-            <td bgcolor="${audience === "internal" ? "#6f1515" : "#062d39"}" style="padding:26px 28px;font-family:Arial,'Microsoft YaHei',sans-serif;color:#ffffff">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse">
-                <tr>
-                  <td valign="top">
-                    <p style="margin:0 0 10px;font-size:11px;line-height:15px;font-weight:bold;color:#b8e5df;letter-spacing:2px">IRAQ PARTNER MTL MARKETING WAR-ROOM</p>
-                    <h1 style="margin:0 0 12px;font-size:28px;line-height:36px;color:#ffffff;font-weight:bold">${escapeHtml(subject)}</h1>
-                    <p style="margin:0;font-size:14px;line-height:23px;color:#d8eeea">${escapeHtml(heroNote)}</p>
-                  </td>
-                  <td width="72" align="right" valign="top">
-                    <table role="presentation" width="56" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="border-collapse:collapse;background-color:#ffffff"><tr><td height="56" align="center" valign="middle" style="font-family:Arial,'Microsoft YaHei',sans-serif;font-size:20px;font-weight:bold;color:#0f827b">MTL</td></tr></table>
-                  </td>
-                </tr>
-              </table>
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-top:18px"><tr>${partnerPackageStats}</tr></table>
-              <table role="presentation" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-top:18px"><tr>
-                <td bgcolor="#ffffff" style="padding:12px 18px;font-family:Arial,'Microsoft YaHei',sans-serif;font-size:14px;line-height:18px;font-weight:bold"><a href="${escapeHtml(audience === "partner" ? ackUrl : siteUrl)}" style="color:${audience === "internal" ? "#6f1515" : "#0b6f69"};text-decoration:none">${audience === "partner" ? tr(lang, "打开线索并确认收到", "Open leads and confirm receipt") : tr(lang, "打开MTL营销作战平台", "Open MTL marketing war-room")}</a></td>
-                <td style="padding-left:12px;font-family:Arial,'Microsoft YaHei',sans-serif;font-size:12px;line-height:18px;color:#b8e5df">${audience === "partner" ? tr(lang, "打开即记录阅读，确认后更新SLA。", "Open is tracked; confirmation updates SLA.") : tr(lang, "内部经营信息，请勿外转。", "Internal sales information; do not forward externally.")}</td>
-              </tr></table>
-            </td>
-          </tr>
-          <tr><td style="padding:18px 0 0">${cards}</td></tr>
-          <tr>
-            <td bgcolor="#ffffff" align="center" style="padding:18px 22px;border:1px solid #d8e6e2;font-family:Arial,'Microsoft YaHei',sans-serif">
-              <p style="margin:0 0 12px;font-size:13px;line-height:20px;color:#60797f">${audience === "partner" ? tr(lang, "点击上方按钮后，后台会记录打开时间；提交确认后，SLA状态会变更为已确认。", "After clicking the button, the backend records open time; after confirmation, the SLA status changes to confirmed.") : tr(lang, "请在平台内继续更新Owner、行动项、竞争态势和伙伴分工。", "Please continue updating owners, actions, competitive status and partner work split in the platform.")}</p>
-              <table role="presentation" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><td bgcolor="${audience === "internal" ? "#6f1515" : "#0f827b"}" style="padding:11px 18px;font-family:Arial,'Microsoft YaHei',sans-serif;font-size:13px;font-weight:bold"><a href="${escapeHtml(siteUrl)}" style="color:#ffffff;text-decoration:none">${tr(lang, "进入MTL营销作战平台", "Open MTL marketing war-room")}</a></td></tr></table>
-              <p style="margin:14px 0 0;font-size:12px;line-height:18px;color:#73858a">${escapeHtml(tr(lang, `由 ${actorName} 从${platformZh}发送。`, `Sent by ${actorName} from ${platformEn}. `))}${escapeHtml(footerNote)}</p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>`;
-  const textRows = opportunities.map((item, index) => {
+// Use fixed-layout presentation tables with inline styles. Outlook may discard
+// stylesheets, web fonts and forms, so the normal link lives outside the form.
+function buildInternalContent(items: Opportunity[], actorName: string, lang: Lang, context: PushDeliveryContext) {
+  const site = receiptOrigin();
+  const t = (zh: string, en: string) => tr(lang, zh, en);
+  const esc = escapeHtml;
+  const font = "font-family:Arial,'Microsoft YaHei',sans-serif;";
+  const table = 'role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0"';
+  const layout = "border-collapse:collapse;table-layout:fixed;overflow-wrap:anywhere;word-break:break-word;";
+  const body = font + "font-size:16px;line-height:25px;color:#213e50;";
+  const muted = font + "font-size:14px;line-height:21px;color:#506879;";
+  const priority = items.filter(item => item.priority === "P0" || item.priority === "P1").length;
+  const headline = t("项目跟进清单", "Projects for follow-up");
+  const first = items[0];
+  const subject = t("[内部经营] ", "[Internal Sales] ") +
+    ((lang === "en" ? first?.titleEn : first?.title) || first?.title || headline).replace(/[\r\n]/g, " ") +
+    (items.length > 1 ? t(` 等 ${items.length} 个项目`, ` and ${items.length - 1} more`) : "");
+  const summary = t(`共 ${items.length} 个项目，其中 ${priority} 个为 P0 或 P1`,
+    `${items.length} ${items.length === 1 ? "project" : "projects"} · ${priority} rated P0 or P1`);
+  const prompt = t("请逐项查看，并告知目前进展、下一步计划或需要的支持。谢谢！",
+    "Please review each project and share an update, your next steps or any support you need. Thank you.");
+  const privacy = t("仅供内部使用，请勿外转。", "Internal use only. Please do not forward externally.");
+  const canReply = Boolean(context.pushId && context.feedbackKey);
+  const cards = items.map((item, index) => {
     const brief = buildOpportunityBrief(item, lang);
-    const contact = brief.contactDetails;
+    const contact = bestContact(item);
+    const title = brief.title || item.title;
+    const query = new URLSearchParams({ id: item.id, lang });
+    if (canReply) query.set("push", context.pushId!);
+    const url = site + "/opportunity-detail?" + query.toString();
+    const feedbackUrl = url + "#psm-feedback";
     const saved = item.opportunityAnalysis;
     const localized = saved?.bilingualAnalysis?.[lang];
-    const demand = localized?.demandSummary || saved?.demandSummary || tr(lang, "尚无已保存的GPT分析。", "No saved GPT analysis yet.");
-    const recommended = localized?.recommendedHuaweiSolutions?.length ? localized.recommendedHuaweiSolutions : saved?.recommendedHuaweiSolutions || [];
-    const detailsUrl = audience === "partner" ? `${ackUrl}&opportunity=${encodeURIComponent(item.id)}#opportunity-${encodeURIComponent(item.id)}` : `${siteUrl}/opportunity-detail?id=${encodeURIComponent(item.id)}&lang=${lang}`;
-    const internal = audience === "internal" ? `\n${tr(lang, "内部评分", "Internal score")}${colon}${item.score}/100 · ${item.priority}\n${tr(lang, "负责人", "Owner")}${colon}${item.owner}` : "";
-    return `${index + 1}. ${brief.title} [${item.id}]\n${brief.meta}\n${tr(lang, "项目金额", "Project value")}${colon}${brief.value} · ${tr(lang, "关键节点", "Key milestone")}${colon}${brief.deadline}\n${tr(lang, "项目背景", "Project background")}${colon}${cleanLocalizedText(lang, item.summary, "To be completed")}\n${tr(lang, "GPT核心推断", "GPT core assessment")}${colon}${demand}\n${tr(lang, "GPT推荐华为方案", "Huawei solutions recommended by GPT")}${colon}${recommended.length ? recommended.join(lang === "zh" ? "；" : "; ") : brief.solutions}\n${tr(lang, "联系人", "Contact")}${colon}${contact.name} · ${contact.email} · ${contact.phone}\n${tr(lang, "项目里程碑", "Project milestones")}${colon}${cleanLocalizedText(lang, item.keyProjectMilestones || item.deadline, "To be confirmed")}\n${tr(lang, "查看完整详情", "View full details")}${colon}${detailsUrl}${internal}`;
+    const analysis = localized?.demandSummary || saved?.demandSummary;
+    const solutions = localized?.recommendedHuaweiSolutions?.length ? localized.recommendedHuaweiSolutions : saved?.recommendedHuaweiSolutions;
+    const solutionNames = solutions?.length ? solutions : brief.solutionItems.map(s => s.name);
+    const channels = contact ? [contact.name, contact.title, contact.company, contact.email, contact.phone, contact.companyPhone]
+      .filter(value => value && value.trim()) : [];
+    const background = item.summary.replace(/^Telegram procurement lead \(machine-translated where applicable\): /,"")
+      .split(" | ").filter(line => !/^(Detail page fetch:|Main project_value )/.test(line)).join("\n");
+    const rows = [
+      [t("项目背景", "Project background"), background],
+      [t("需求分析", "Needs assessment"), analysis],
+      [t("建议方案", "Suggested solutions"), solutionNames.join(" · ")],
+      [t("项目联系人", "Project contact"), [...new Set(channels)].join(" · ") || t("尚无联系人信息，请在项目详情中查看采购入口。", "No contact listed. See the project for procurement details.")],
+    ].filter((row): row is [string,string] => Boolean(row[1]));
+    const valueLabel = t("项目金额", "Project value");
+    const dateLabel = t("关键日期", "Key date");
+    const detailLabel = t("查看完整项目", "View full project");
+    const noteLabel = t("PSM 跟进备注", "PSM feedback");
+    const replyLabel = t("在网页填写备注", "Add feedback online");
+    const noteHelp = t("请使用收件账号登录。若邮箱不支持表单，请点击下方链接。备注提交后管理员可见。",
+      "Sign in with the recipient account. If your mail app blocks forms, use the link below. Administrators can read your note.");
+    const field = (label: string, value: string) => `<td width="50%" valign="top" style="padding:12px;border:1px solid #dce8ea;${muted}">
+      ${label}<br><b style="${body}font-size:17px;">${esc(value)}</b></td>`;
+    const html = `<tr><td style="padding:0 0 18px">
+      <table ${table} bgcolor="#ffffff" style="${layout}border:1px solid #d7e3e7">
+        <tr><td style="padding:20px 20px 15px;border-top:4px solid #137d79;${body}">
+          <div style="${muted}"><b style="color:#066d67">${String(index+1).padStart(2,"0")} / ${String(items.length).padStart(2,"0")}</b> &nbsp; ${esc(item.id)}</div>
+          <h2 style="margin:7px 0 6px;${font}font-size:21px;line-height:29px;color:#102f43">${esc(title)}</h2>
+          <div style="${muted}">${esc(brief.meta)}</div>
+          <div style="margin-top:10px;${muted}"><b style="color:#8d4305;background:#fff0d6;padding:4px 8px">${esc(item.priority)}</b> &nbsp; ${t("内部评分","Internal score")} <b>${item.score}/100</b></div>
+        </td></tr>
+        <tr><td style="padding:0 20px"><table ${table} bgcolor="#eff6f7" style="${layout}"><tr>${field(valueLabel,brief.value)}${field(dateLabel,brief.deadline)}</tr></table></td></tr>
+        ${rows.map(([label, value]) => `<tr><td style="padding:15px 20px 0;${body}">
+          <b style="color:#086963">${label}</b><div dir="auto" style="margin-top:4px">${esc(value).replace(/\r?\n/g,"<br>")}</div>
+        </td></tr>`).join("")}
+        <tr><td style="padding:16px 20px 20px;${body}"><a href="${esc(url)}" style="color:#075c95;font-weight:bold">${detailLabel} &#8594;</a></td></tr>
+        ${canReply ? `<tr><td bgcolor="#f0f8f6" style="border-top:1px solid #cfe4de;padding:18px 20px;${body}">
+          <b>${noteLabel}</b><div style="margin:4px 0 10px;${muted}">${noteHelp}</div>
+          <form method="post" action="${esc(site)}/opportunity-detail/feedback" target="_blank" style="margin:0">
+            <input type="hidden" name="push" value="${esc(context.pushId!)}">
+            <input type="hidden" name="id" value="${esc(item.id)}">
+            <input type="hidden" name="key" value="${esc(context.feedbackKey!)}">
+            <input type="hidden" name="lang" value="${lang}">
+            <textarea name="note" aria-label="${noteLabel}" rows="5" cols="20" maxlength="2000" required style="${body}width:100%;height:130px;box-sizing:border-box;padding:10px;border:1px solid #8eaaa7;border-radius:6px;background:#fff;display:block"></textarea>
+            <button type="submit" style="${font}margin:12px 0 0;padding:11px 18px;background:#066a64;border:0;border-radius:6px;color:#fff;font-size:16px;font-weight:bold">${t("提交反馈","Submit feedback")}</button>
+          </form>
+          <div style="margin-top:12px"><a href="${esc(feedbackUrl)}" style="color:#075c95;font-weight:bold">${replyLabel} &#8594;</a></div>
+        </td></tr>` : ""}
+      </table></td></tr>`;
+    const text = [`${index + 1}. ${title} [${item.id}]`, brief.meta, `${item.priority} · ${item.score}/100`,
+      `${valueLabel} · ${brief.value}     ${dateLabel} · ${brief.deadline}`,
+      ...rows.map(row => row.join("\n")),
+      item.keyProjectMilestones && t("项目里程碑", "Project milestones") + "\n" + item.keyProjectMilestones,
+      item.owner && item.owner !== "Manual Import" && t("负责人", "Owner") + " · " + item.owner,
+      `${detailLabel} · ${url}`, canReply && `${replyLabel} · ${feedbackUrl}`].filter(Boolean).join("\n\n");
+    return { html, text };
   });
-  const text = `${subject}\n\n${textRows.join("\n\n")}\n\n${siteUrl}`;
-  // Phone numbers are not bound to employee accounts. Keep details behind sign-in.
-  const sms = "[MSSD] " + opportunities.length + tr(lang, " 个机会待查看，请登录平台。", opportunities.length === 1 ? " opportunity to review. Sign in at " : " opportunities to review. Sign in at ") + siteUrl;
+  const html = `<table ${table} lang="${lang}" bgcolor="#edf2f5" style="${layout}"><tr><td align="center" style="padding:16px 8px">
+    <!--[if mso]><table role="presentation" width="680" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+    <table ${table} align="center" style="max-width:680px;${layout}text-align:left">
+      <tr><td bgcolor="#102e43" style="padding:22px 20px;${body}color:white">
+        <div style="color:#94e1d6;font-size:14px;font-weight:bold;letter-spacing:1px" title="IRAQ PARTNER MTL MARKETING WAR-ROOM">IRAQ MTL &nbsp; / &nbsp; ${t("内部专用", "INTERNAL")}</div>
+        <h1 style="font-size:26px;line-height:34px;margin:6px 0 8px;color:#fff">${headline}</h1>
+        <b>${summary}</b><p style="margin:10px 0 0;color:#deedef">${prompt}</p>
+      </td></tr>
+      ${cards.map(c => c.html).join("")}
+      <tr><td style="padding:0 14px 12px;${muted}">${esc(actorName)} · ${privacy}</td></tr>
+    </table><!--[if mso]></td></tr></table><![endif]-->
+  </td></tr></table>`;
+  const text = [subject, summary, prompt, ...cards.map(c => c.text), actorName, privacy].join("\n\n");
+  const sms = "[MSSD] " + items.length + t(" 个机会待查看，请登录平台。", items.length === 1 ? " opportunity to review. Sign in at " : " opportunities to review. Sign in at ") + site;
   return { subject, html, text, sms };
 }
 

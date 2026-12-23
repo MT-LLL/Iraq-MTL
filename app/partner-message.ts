@@ -46,14 +46,14 @@ export function partnerMessage(items: Opportunity[], first: Lang, link: string) 
         [zh ? "项目联系人" : "Project contacts", item.projectContacts.join("\n") || copy.noContact],
         [zh ? "采购公告" : "Tender notice", item.contact.procurementEntry.startsWith("http") ? item.contact.procurementEntry : ""],
       ].filter(([, value]) => value);
-      const html = `<tr><td style="padding:18px 22px;border-top:1px solid #d8e6e2;overflow-wrap:anywhere">
+      const html = `<tr><td style="padding:18px 22px;border-top:1px solid #d8e6e2;overflow-wrap:anywhere;word-break:break-word;line-height:1.65">
         <a style="color:#0f756b;font-weight:bold;font-size:17px" href="${escape(detail)}">${escape(item.title)}</a>
-        ${lines.map(([label, value]) => `<p style="margin:6px 0"><b>${label}</b> · ${escape(value).replaceAll("\n","<br>")}</p>`).join("")}</td></tr>`;
+        ${lines.map(([label, value]) => `<p style="margin:12px 0 4px"><b>${label}</b><br>${escape(value).replaceAll("\n","<br>")}</p>`).join("")}</td></tr>`;
       const text = [item.title, ...lines.map(line => line.join(" · ")), detail].join("\n");
       return { html, text };
     });
     const notes = [projects[0].insight, copy.contact];
-    const html = `<table role="presentation" lang="${lang}" id="${lang}" width="100%" cellspacing="0" cellpadding="0" style="max-width:720px;margin:auto;border-collapse:collapse;font:15px/1.65 Arial,'Microsoft YaHei',sans-serif;color:#123746">
+    const html = `<table role="presentation" lang="${lang}" id="${lang}" width="100%" cellspacing="0" cellpadding="0" style="max-width:720px;table-layout:fixed;margin:auto;border-collapse:collapse;font:15px/1.65 Arial,'Microsoft YaHei',sans-serif;color:#123746">
       <tr><td bgcolor="#0b2738" style="color:white;padding:18px 22px;font-weight:bold">${copy.heading}
         <a style="color:#c5fff4;margin-left:16px;font-size:14px" href="#${zh ? "en" : "zh"}">${zh ? "English" : "中文"}</a></td></tr>
       <tr><td style="padding:18px 22px"><strong>${copy.greeting}</strong><p>${copy.intro}</p><p>${copy.feedback}</p></td></tr>

@@ -3,6 +3,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { releaseV2, countrySourceStrategies, enrichmentFieldMatrix, enrichmentSourcePlaybook, huaweiOfficialSolutionCatalog, type IndustryDispatchOwner, marketingContentLibrary, meedAudit, meedLatestIngestion, meedLiveVerification, opportunities, opportunityRadarLayers, partnerDirectory as demoDirectory, sourceConnectorConfig, sourceCoverage, sourceKeywordLibrary, sourceScanCadencePlan, type Country, type MarketingContent, type MarketingContentType, type Opportunity, type PartnerDirectoryEntry, type Priority } from "./data";
 import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportunity, decideRegistration, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPendingRegistrations, getSourceScanRunCount, getSourceScanRuns, getLatestOpportunityRefreshAt, recordPush, respondLeadDistribution, saveOpportunityView, setOpportunityTracking, type CollaborationActivityView, type LeadDistributionView, type OpportunityTrackingView, type PendingRegistrationView, type PushJobView, type SourceScanRunView } from "./actions";
+import { ScopeFields } from "./ScopeFields";
+import { validScope, type AccessScope } from "./access-scope";
 import type { AppProfile } from "./AccountGate";
 import { addedRange, allDates, baghdadDate, matchesAddedDate, type AddedFilter } from "./radar-date";
 import { IndustryDirectory } from "./IndustryDirectory";
@@ -13,6 +15,7 @@ import { partnerCopy } from "./partner-message";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { parseEmailRecipients } from "./email-recipients";
 import { PartnerLocks } from "./PartnerLocks";
+import { PsmFeedbackInbox } from "./PsmFeedbackInbox";
 import { PartnerReceipts } from "./PartnerReceipts";
 import { OpportunityTabs, type OpportunityTab } from "./OpportunityTabs";
 import { EPlusDialog } from "./EPlusDialog";
@@ -625,7 +628,7 @@ function CommandView({ lang, controls, openFollowUp, tasks, now, dispatch, queue
       <section className="panel sector-panel"><div className="panel-head"><div><span className="section-kicker">SOLUTION FIT</span><h2>{tr(lang,"行业机会分布","Opportunity distribution by sector")}</h2></div></div><div className="sector-list">
         {sectorRows.map(row => <div key={row.zh}><span><strong>{lang === "zh" ? row.zh : row.en}</strong><small>{lang === "zh" ? row.zhSolutions : row.enSolutions}</small></span><i><b style={{width:`${row.heat}%`}}></b></i><em>{row.count} {tr(lang,"项","items")}</em></div>)}
       </div></section>
-      <section className="panel activity-panel"><div className="panel-head"><div><span className="section-kicker">LIVE FEED</span><h2>{tr(lang,"协同动态","Collaboration feed")}</h2></div><button onClick={showReceipts}>{tr(lang,"伙伴回执","Partner receipts")} →</button></div><div className="activity-list">{collaborationActivity.length ? collaborationActivity.map(item => <div key={item.id}><i className={item.tone}></i><p><strong>{item.actor}</strong><span>{lang === "zh" ? item.action : item.action.replace("新增了机会记录","created an opportunity").replace("将机会移入暂不跟踪","archived an opportunity").replace("恢复机会跟踪","restored opportunity tracking").replace("发起机会协同分发","started opportunity collaboration").replace("建立了伙伴互锁","created a partner lock").replace("更新了伙伴互锁进展","updated partner progress").replace("结束了伙伴互锁","closed a partner lock").replace("打开了伙伴回执页","opened the receipt link").replace("已确认接收并开始跟进","confirmed receipt and started follow-up").replace("完成伙伴推送","sent partner push").replace("伙伴推送失败，需检查","partner push failed").replace("完成一次数据源扫描","completed a source scan")}</span><small>{new Date(item.time).toLocaleString(lang === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small></p></div>) : <p className="activity-empty">{tr(lang,"暂无真实协同事件；发生机会新增、归档、分发或推送后将自动显示。","No collaboration events yet. New opportunities, archiving, distributions and pushes will appear here automatically.")}</p>}</div></section>
+      <section className="panel activity-panel"><div className="panel-head"><div><span className="section-kicker">LIVE FEED</span><h2>{tr(lang,"协同动态","Collaboration feed")}</h2></div><button onClick={showReceipts}>{tr(lang,"伙伴回执","Partner receipts")} →</button></div><div className="activity-list">{collaborationActivity.length ? collaborationActivity.map(item => <div key={item.id}><i className={item.tone}></i><p><strong>{item.actor}</strong><span>{lang === "zh" ? item.action : item.action.replace("提交了项目反馈","submitted project feedback").replace("新增了机会记录","created an opportunity").replace("将机会移入暂不跟踪","archived an opportunity").replace("恢复机会跟踪","restored opportunity tracking").replace("发起机会协同分发","started opportunity collaboration").replace("建立了伙伴互锁","created a partner lock").replace("更新了伙伴互锁进展","updated partner progress").replace("结束了伙伴互锁","closed a partner lock").replace("打开了伙伴回执页","opened the receipt link").replace("已确认接收并开始跟进","confirmed receipt and started follow-up").replace("完成伙伴推送","sent partner push").replace("伙伴推送失败，需检查","partner push failed").replace("完成一次数据源扫描","completed a source scan")}</span><small>{new Date(item.time).toLocaleString(lang === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small></p></div>) : <p className="activity-empty">{tr(lang,"暂无真实协同事件；发生机会新增、归档、分发或推送后将自动显示。","No collaboration events yet. New opportunities, archiving, distributions and pushes will appear here automatically.")}</p>}</div></section>
     </div>
     </details>}
   </>;
@@ -723,7 +726,7 @@ function UpdatesView({ lang, scanRuns }: { lang: Lang; scanRuns: SourceScanRunVi
   </div>;
 }
 
-function PartnersView({ lang, tracking }: { lang: Lang; tracking: Map<string, OpportunityTrackingView> }) {
+export function PartnersView({ lang, tracking }: { lang: Lang; tracking: Map<string, OpportunityTrackingView> }) {
   const [ledger, setLedger] = useState<string | null>(null);
   const switcher = useRef<HTMLDivElement>(null);
   function showPartner(recipient: string) {
@@ -946,7 +949,7 @@ function EmailPushView({ lang, items, canInternal, deliveryStatus, pushJobs, onC
       <section className="panel email-package-panel"><div className="panel-head"><div><span className="section-kicker">OPPORTUNITY PACKAGE</span><h2>{tr(lang,"选择机会包","Select opportunity pack")}</h2><span>{tr(lang,"默认选中全量机会点，也可一键切换为P0/P1重点机会。","All opportunities are selected by default; you can switch to P0/P1 priority opportunities in one click.")}</span></div><em className="status active">{selectedItems.length}/{items.length} {tr(lang,"已选","selected")}</em></div>
         <div className="package-actions"><button onClick={selectAllOpportunities}>✓ {tr(lang,"选择全量机会点","Select all opportunities")}</button><button onClick={selectPriorityOpportunities}>☆ {tr(lang,"仅选P0/P1","P0/P1 only")}</button><button onClick={clearOpportunities}>× {tr(lang,"清空","Clear")}</button></div>
         <div className="email-op-list">{rankedItems.map(item=><label className={selectedIds.has(item.id)?"selected":""} key={item.id}><input type="checkbox" checked={selectedIds.has(item.id)} onChange={()=>toggleOpportunity(item.id)}/><span className={`priority-pill ${priorityClass[item.priority]}`}>{item.priority}</span><div><strong>{lang==="zh"?item.title:item.titleEn}</strong><small>{localTerm(lang,item.country)} · {localTerm(lang,item.industry)} · {audience === "internal" ? tr(lang,"内部评分","Internal score") + ` ${item.score}` : tr(lang,"项目金额","Project value") + ` ${exportText(lang,item.value)}`}</small></div><em>{audience === "internal" ? item.score : localText(lang, item.stage)}</em></label>)}</div>
-        <div className="email-summary"><strong>{audience === "internal" ? tr(lang,"内部经营版字段","Internal sales fields") : tr(lang,"伙伴安全版字段","Partner-safe fields")}</strong><span>{audience === "internal" ? tr(lang,"项目摘要、内部评分、竞争策略、Owner、伙伴信息、关键动作；邮件中不外显华为可服务空间。","Project summary, internal score, competitive strategy, owner, partner info and actions; Huawei addressable scope is redacted from email.") : tr(lang,"项目摘要、公开里程碑、匹配方案、联系人、确认链接和伙伴动作，不含内部评分、可服务空间和竞争策略。","Project summary, public milestones, matched solutions, contacts, confirmation link and partner actions; no internal scores, addressable scope or competitive strategy.")}</span></div>
+        <div className="email-summary"><strong>{audience === "internal" ? tr(lang,"内部经营版字段","Internal sales fields") : tr(lang,"伙伴安全版字段","Partner-safe fields")}</strong><span>{audience === "internal" ? tr(lang,"项目背景、金额、关键日期、评分、方案与联系人。收件人可针对每个项目填写反馈。","Background, value, dates, score, solutions, contacts and a feedback form for each project.") : tr(lang,"项目摘要、公开里程碑、匹配方案、联系人、确认链接和伙伴动作，不含内部评分、可服务空间和竞争策略。","Project summary, public milestones, matched solutions, contacts, confirmation link and partner actions; no internal scores, addressable scope or competitive strategy.")}</span></div>
       </section>
     </div>
     <section className="panel push-history-panel">
@@ -963,12 +966,50 @@ function EmailPushView({ lang, items, canInternal, deliveryStatus, pushJobs, onC
   </div>;
 }
 
-function ApprovalsView({ lang, queue, onQueueChange, onRefresh, refreshing, onToast }: { lang: Lang; queue: PendingRegistrationView[]; onQueueChange: (queue: PendingRegistrationView[]) => void; onRefresh: () => void; refreshing: boolean; onToast: (message: string) => void }) {
-  const identityLabel = (identityType: string) => identityType === "partner" ? tr(lang,"伙伴","Partner") : identityType === "huawei_cn" ? tr(lang,"华为中方员工","Huawei CN employee") : identityType === "huawei_local" ? tr(lang,"华为本地员工","Huawei local employee") : identityType;
-  const decide = async (id: string, approved: boolean) => { const user = queue.find(item => item.id === id); try { await decideRegistration(id,approved?'approved':'needs_info'); onQueueChange(queue.filter(item => item.id !== id)); onToast(approved ? tr(lang,`${user?.name} 的账户申请已批准`,`${user?.name}'s account was approved`) : tr(lang,`${user?.name} 的申请已退回补充`,`${user?.name}'s application was returned`)); } catch { onToast(tr(lang,'操作失败：仅华为管理员可审批','Action failed: Huawei administrator access required')); } };
-  return <div className="workspace-view"><div className="view-intro"><div><span className="section-kicker">ACCESS CONTROL</span><h1>{tr(lang,"账户审批","Account Approval")}</h1><p>{tr(lang,"邮箱验证码仅完成身份认证；身份、企业关系和数据范围需由华为管理员确认。","Email OTP verifies identity only; a Huawei administrator must approve role, organization and data scope.")}</p></div><span className="admin-badge">{tr(lang,"管理员操作区","Admin workspace")}</span></div>
-    <div className="approval-summary"><div><strong>{queue.length}</strong><span>{tr(lang,"待审批","Pending")}</span></div><div><strong>≤30s</strong><span>{tr(lang,"待办刷新","Queue refresh")}</span></div><div><strong>4</strong><span>{tr(lang,"准入步骤","Access steps")}</span></div><div><strong>100%</strong><span>{tr(lang,"审计留痕","Audit trail")}</span></div></div>
-    <section className="panel approval-panel"><div className="panel-head"><div><h2>{tr(lang,"注册审核待办","Registration review queue")}</h2><span>{tr(lang,"核验身份后批准进入，或退回补充资料","Verify the applicant, then approve access or request more information")}</span></div><button onClick={onRefresh} disabled={refreshing}>{refreshing ? tr(lang,"刷新中…","Refreshing…") : tr(lang,"刷新待办","Refresh queue")}</button></div>{queue.length === 0 ? <div className="empty-state">✓ {tr(lang,"当前没有待处理申请","No pending registration requests")}</div> : <div className="approval-list">{queue.map(user => <div className="approval-card" key={user.id}><span className="avatar large">{user.name.split(' ').map(p=>p[0]).join('').slice(0,2)}</span><div className="applicant"><strong>{user.name}</strong><span>{user.organization}</span><small>{user.email} · {new Date(user.createdAt).toLocaleDateString(lang==='zh'?'zh-CN':'en-GB')} {tr(lang,"提交","submitted")}</small></div><div className="application-scope"><small>{tr(lang,"申请身份","Requested role")}</small><strong>{identityLabel(user.identityType)}</strong><span>Iraq</span></div><div className="risk-note"><small>{tr(lang,"核验提示","Verification")}</small><strong>{user.email.endsWith('@huawei.com')?tr(lang,'华为域账号','Huawei domain'):tr(lang,'企业关系待核验','Verify company relationship')}</strong></div><div className="approval-actions"><button onClick={() => decide(user.id,false)}>{tr(lang,"要求补充","Request details")}</button><button className="approve" onClick={() => decide(user.id,true)}>{tr(lang,"批准并授权","Approve access")}</button></div></div>)}</div>}
+export function ApprovalsView({ lang, queue, onQueueChange, onRefresh, refreshing, onToast }: { lang: Lang; queue: PendingRegistrationView[]; onQueueChange: (queue: PendingRegistrationView[]) => void; onRefresh: () => void; refreshing: boolean; onToast: (message: string) => void }) {
+  const [edits,setEdits] = useState<Record<string,AccessScope>>({});
+  const [confirmed,setConfirmed] = useState<Record<string,boolean>>({});
+  const [saving,setSaving] = useState(false);
+  async function decide(user:PendingRegistrationView, approve:boolean) {
+    setSaving(true);
+    try {
+      await decideRegistration(user.id, approve ? "approved" : "needs_info", user.identityType, edits[user.id] ?? {countryScope:user.countryScope,industryScope:user.industryScope});
+      onQueueChange(queue.filter(item => item.id !== user.id));
+      onToast(user.name + (approve ? tr(lang," 已批准"," approved") : tr(lang," 已退回补充"," returned for more information")));
+    } catch {
+      onToast(tr(lang,"审核未完成，请刷新后核对申请状态。","Review failed. Refresh the queue to check the request."));
+      onRefresh();
+    } finally { setSaving(false); }
+  }
+  return <div className="workspace-view">
+    <div className="view-intro"><div><span className="section-kicker">ACCESS CONTROL</span>
+      <h1>{tr(lang,"账户审批","Account Approval")}</h1>
+      <p>{tr(lang,"请核验申请人身份。PSM 只能访问批准范围内分发给本人的机会。","Verify identities. PSMs can access only their own assignments in approved countries and industries.")}</p>
+    </div></div>
+    <section className="panel approval-panel">
+      <div className="panel-head"><h2>{tr(lang,"注册审核待办","Registration review queue")} · {queue.length}</h2>
+        <button onClick={onRefresh} disabled={refreshing || saving}>{tr(lang,"刷新","Refresh")}</button>
+      </div>
+      {!queue.length && <p>{tr(lang,"暂无待审批账号","No pending applications")}</p>}
+      {queue.map(user=>{
+        const admin = user.identityType === "huawei_admin";
+        const psm = user.identityType === "psm";
+        const scope = edits[user.id] ?? {countryScope:user.countryScope,industryScope:user.industryScope};
+        const role = admin ? tr(lang,"系统管理员","Administrator") : psm ? "PSM" :
+          user.identityType === "partner" ? tr(lang,"伙伴","Partner") : tr(lang,"内部员工","Internal employee");
+        return <article className="access-review" key={user.id}>
+          <h3>{user.name} · {role}</h3>
+          <p>{user.organization} · {user.email} · {baghdadDate(user.createdAt)}</p>
+          {psm && <ScopeFields value={scope} zh={lang==="zh"} change={value=>setEdits({...edits,[user.id]:value})}/>}
+          {admin && <label><input type="checkbox" checked={!!confirmed[user.id]} onChange={e=>setConfirmed({...confirmed,[user.id]:e.target.checked})}/>
+            {tr(lang," 确认授予全部数据访问权和账户审批权"," Confirm full data access and account approval privileges")}</label>}
+          <div className="fu-tabs">
+            <button disabled={saving} onClick={()=>decide(user,false)}>{tr(lang,"退回补充","Request information")}</button>
+            <button className="primary" disabled={saving || (psm && !validScope(scope)) || (admin && !confirmed[user.id])}
+              onClick={()=>decide(user,true)}>{tr(lang,"批准申请","Approve")}</button>
+          </div>
+        </article>;
+      })}
     </section>
   </div>;
 }
@@ -1400,12 +1441,13 @@ function DispatchView({ owners, admin, onImported, lang, queue, now, target, bac
   const returned = queue.filter(row => row.status === "returned");
   return <div className="workspace-view dispatch-view">
     <div className="view-intro compact"><div><span className="section-kicker">LEAD DISPATCH ROUTER</span><h1>{tr(lang,"线索分发与确认","Lead dispatch & confirmation")}</h1><p>{tr(lang,"按行业标签匹配解决方案经理，确认分发后由经理接收或退回线索。","Industry tags match each lead to a solution manager for acceptance or return.")}</p></div><div className="dispatch-kpis"><div><strong>{pending.length}</strong><span>{tr(lang,"待确认","Pending")}</span></div><div><strong>{confirmed.length}</strong><span>{tr(lang,"已确认","Confirmed")}</span></div><div><strong>{returned.length}</strong><span>{tr(lang,"已退回","Returned")}</span></div></div></div>
+    {admin && <PsmFeedbackInbox lang={lang}/>}
     <DispatchQueue key={target} back={back} tasks={queue} lang={lang} target={target} clear={clear} now={now} respond={onRespond}/>
     <IndustryDirectory owners={owners} zh={lang === "zh"} admin={admin} onImported={onImported} industryLabel={industry => localTerm(lang, industry)}/>
   </div>;
 }
 
-function ExportModal({ items, preselected, lang, canInternal, close, onToast }: { items: Opportunity[]; preselected: boolean; lang: Lang; canInternal: boolean; close: () => void; onToast: (message: string) => void }) {
+export function ExportModal({ items, preselected, lang, canInternal, close, onToast }: { items: Opportunity[]; preselected: boolean; lang: Lang; canInternal: boolean; close: () => void; onToast: (message: string) => void }) {
   const [mode, setMode] = useState<"response-template" | "custom">("response-template");
   const [templateContext, setTemplateContext] = useState<ResponseTemplateContext>(() => defaultResponseTemplateContext());
   const [selectedResponseIds, setSelectedResponseIds] = useState(() => new Set(preselected ? items.map(item => item.id) : []));
@@ -1562,7 +1604,7 @@ function PartnerMailPreview({ items, lang }: { items: Opportunity[]; lang: Lang 
       const brief = partnerDeliveryBrief(item, lang);
       return <article className="preview-brief-card" key={item.id}>
         <header><h3>{brief.title}</h3></header>
-        <p>{brief.background}</p>
+        <p className="ack-background" dir="auto">{brief.background}</p>
         <p>{brief.value} · {brief.deadline} · {brief.funding}</p>
         <p>{brief.solutions.map(solution => solution.name).join(" / ")}</p>
         <b>{tr(lang,"项目联系人","Project contacts")}</b>
@@ -1576,7 +1618,7 @@ function PartnerMailPreview({ items, lang }: { items: Opportunity[]; lang: Lang 
   </div>;
 }
 
-function ShareModal({ items, lang, canInternal, deliveryStatus, close, onConfigure, onSend }: {
+export function ShareModal({ items, lang, canInternal, deliveryStatus, close, onConfigure, onSend }: {
   items: Opportunity[];
   lang: Lang;
   canInternal: boolean;
@@ -1621,12 +1663,12 @@ function ShareModal({ items, lang, canInternal, deliveryStatus, close, onConfigu
   };
   const previewBriefs = external ? [] : items.slice(0, 3).map(opportunity => pushOpportunityBrief(opportunity, mailLanguage));
   const fields = audience === 'internal'
-    ? [tr(lang,'项目分析','Project analysis'),tr(lang,'华为产品匹配','Huawei product mapping'),tr(lang,'内部评分','Internal score'),tr(lang,'竞争策略','Competitive strategy'),tr(lang,'机会 Owner','Opportunity owner'),tr(lang,'风险与打法','Risk & engagement play')]
+    ? [tr(lang,'项目分析','Project analysis'),tr(lang,'华为产品匹配','Huawei product mapping'),tr(lang,'内部评分','Internal score'),tr(lang,'项目联系人','Project contact'),tr(lang,'逐项反馈','Project feedback')]
     : [tr(lang,"项目背景","Project background"), tr(lang,"公开联系人","Public contacts"), tr(lang,"匹配方案","Possible solutions"), tr(lang,"反馈链接","Feedback link")];
   return <div className="modal-backdrop" onMouseDown={close}><div className="modal share-modal-wide" onMouseDown={event=>event.stopPropagation()}>
     <div className="modal-head"><div><span className="section-kicker">ROLE-AWARE PUSH</span><h2>{isBulk ? tr(lang,`批量推送 ${items.length} 个机会`,`Bulk push ${items.length} opportunities`) : tr(lang,"一键推送 1 个机会","1-click push · 1 opportunity")}</h2></div><button onClick={close}>×</button></div>
     <div className="audience-switch"><button className={audience==='partner'?'active':''} disabled={sending} onClick={()=>setAudience('partner')}><strong>{tr(lang,'推送给伙伴','Push to partners')}</strong><small>{tr(lang,'填写邮箱，逐人独立发送','Separate email per recipient')}</small></button>{canInternal&&<button className={audience==='internal'?'active internal':''} disabled={sending} onClick={()=>setAudience('internal')}><strong>{tr(lang,'推送给内部','Push internally')}</strong><small>{tr(lang,'保留经营与竞争信息','Retain sales intelligence')}</small></button>}</div>
-    <div className={`safe-notice ${audience==='internal'?'internal':''}`}><strong>✓ {audience==='internal'?tr(lang,'内部经营版','Internal sales view'):tr(lang,'伙伴安全版','Partner-safe view')}</strong><span>{audience==='internal'?tr(lang,'包含内部评分、竞争策略、机会 Owner 和其他伙伴信息；邮件不外显华为可服务空间。','Includes internal scores, competitive strategy, opportunity owner and other partner information; Huawei addressable scope is redacted from email.'):tr(lang,'已移除内部评分、华为可服务空间、竞争策略、机会 Owner 和其他伙伴信息。','Internal scores, Huawei addressable scope, competitive strategy, opportunity owner and other partner information are removed.')}</span></div>
+    <div className={`safe-notice ${audience==='internal'?'internal':''}`}><strong>✓ {audience==='internal'?tr(lang,'内部经营版','Internal sales view'):tr(lang,'伙伴安全版','Partner-safe view')}</strong><span>{audience==='internal'?tr(lang,'请填写 PSM 本人登录平台使用的邮箱。内部邮件支持逐项反馈，管理员可在线索分发页查看。','Use the email address the PSM signs in with. Administrators can review project feedback under Lead Dispatch.'):tr(lang,'已移除内部评分、华为可服务空间、竞争策略、机会 Owner 和其他伙伴信息。','Internal scores, Huawei addressable scope, competitive strategy, opportunity owner and other partner information are removed.')}</span></div>
     <div className={`delivery-notice ${channelReady?'ready':'pending'}`}><strong>{channelReady?'✓':'!'}</strong><span>{channelReady?tr(lang,`${channel==='email'?'邮件':'SMS'}真实发送服务已启用`,`${channel==='email'?'Email':'SMS'} live delivery is enabled`):tr(lang,`${channel==='email'?'邮件':'SMS'}服务等待管理员配置凭据`,`${channel==='email'?'Email':'SMS'} is waiting for administrator credentials`)}</span>{!channelReady&&<button onClick={onConfigure}>{tr(lang,"打开配置","Open setup")}</button>}</div>
     {external ? <>
       <label className="partner-address">{tr(lang,"伙伴邮箱","Partner email")}

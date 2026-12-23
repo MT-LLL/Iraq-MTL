@@ -9,6 +9,9 @@ import { withoutMeedLinks } from "./publication";
 import { renderReport } from "./report-render";
 import { internalPartnerDirectory } from "./internal-resources";
 import { receiptOrigin } from "./receipt-url";
+import { inScope, scopeOf, validScope, type AccessScope } from "./access-scope";
+import { psmAccess } from "./psm-access";
+import { feedbackForm, feedbackInbox, writeFeedback, type FeedbackQuery } from "./psm-feedback";
 import { readPartnerProgress, readLockLedger, writePartnerLock, type LockQuery, type LockEdit } from "./partner-locks";
 import { readPartnerReceipts, type ReceiptQuery } from "./partner-receipts";
 import { partnerBrief, partnerDeliveryBrief, partnerSafeOpportunities } from "./partner-brief";
@@ -25,7 +28,7 @@ import { getChatGPTUser } from "./chatgpt-auth";
 import { checkedRecipients, deliverNotification, deliverWeeklyReportEmail, NotificationError } from "./notifications";
 import { verifyAdminLinkCookie } from "./admin-link";
 
-type IdentityType = "partner" | "huawei_cn" | "huawei_local" | "huawei_admin";
+type IdentityType = "partner" | "psm" | "huawei_admin";
 
 type ManualOpportunityInput = {
   title: string;
@@ -56,6 +59,8 @@ type StoredPushJob = typeof pushJobs.$inferSelect;
 type StoredUser = typeof users.$inferSelect;
 
 export type LeadDistributionView = {
+  emailPushId?: string;
+  partial?: boolean;
   id: string;
   opportunityIds: string[];
   opportunityTitles: string[];
@@ -128,7 +133,7 @@ export type PartnerPushConfirmationView = {
   opportunities: ReturnType<typeof partnerDeliveryBrief>[];
 };
 
-export type PendingRegistrationView = {
+export type PendingRegistrationView = AccessScope & {
   id: string;
   name: string;
   organization: string;
@@ -219,6 +224,7 @@ async function pendingRegistrationsFor(db: ReturnType<typeof getDb>): Promise<Pe
     organization: row.organization,
     identityType: row.identityType,
     email: row.email ?? "",
+    ...scopeOf(row),
     createdAt: row.createdAt.getTime(),
   }));
 }
@@ -233,6 +239,7 @@ export async function getCurrentAccountState() {
       id: profile.id,
       name: profile.name,
       organization: profile.organization,
+      ...scopeOf(profile),
       identityType: profile.identityType,
       status: profile.status,
     }
@@ -345,17 +352,18 @@ export async function submitRegistration(input: {
 }) {
   const { auth, db, profile } = await currentIdentity();
   if (!auth) throw new Error("AUTH_REQUIRED");
-  if (profile) return { ok: true, status: profile.status };
+  if (profile && profile.status !== "needs_info") return { ok: true, status: profile.status };
   const name = input.name.trim();
   const organization = input.organization.trim();
-  const allowedIdentityTypes: IdentityType[] = ["partner", "huawei_cn", "huawei_local"];
+  const allowedIdentityTypes: IdentityType[] = ["partner", "psm", "huawei_admin"];
+  if (input.identityType === "psm" && !validScope(input)) throw new Error("INVALID_SCOPE");
   if (!name || !organization || !allowedIdentityTypes.includes(input.identityType)) throw new Error("INVALID_REGISTRATION");
   // Only explicitly configured administrator emails may self-initialize.
   // Every other verified email must wait for an administrator decision.
   const bootstrapAdmin = isConfiguredAdminEmail(auth.email);
-  const id = crypto.randomUUID();
+  const id = profile?.id ?? crypto.randomUUID();
   const now = new Date();
-  await db.insert(users).values({
+  const values = {
     id,
     email: auth.email.trim().toLowerCase(),
     phone: input.phone?.trim().slice(0, 40) || null,
@@ -363,22 +371,36 @@ export async function submitRegistration(input: {
     organization,
     identityType: bootstrapAdmin ? "huawei_admin" : input.identityType,
     status: bootstrapAdmin ? "approved" : "pending",
-    countryScope: JSON.stringify(input.countryScope),
-    industryScope: JSON.stringify(input.industryScope),
+    countryScope: JSON.stringify(input.identityType === "psm" ? input.countryScope : []),
+    industryScope: JSON.stringify(input.identityType === "psm" ? input.industryScope : []),
     approvedBy: bootstrapAdmin ? id : null,
     approvedAt: bootstrapAdmin ? now : null,
     createdAt: now,
-  });
+  };
+  if (profile) {
+    const changed = await db.update(users).set(values).where(and(eq(users.id,id),eq(users.status,"needs_info"))).run();
+    if (!changed.meta.changes) throw new Error("STALE_APPLICATION");
+  } else {
+    await db.insert(users).values(values);
+  }
   await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: id, action: "registration.submitted", entityType: "user", entityId: id, metadata: JSON.stringify({ bootstrapAdmin }), createdAt: now });
   return { ok: true, status: bootstrapAdmin ? "approved" : "pending" };
 }
 
-export async function decideRegistration(userId: string, decision: "approved" | "needs_info") {
+export async function decideRegistration(userId: string, decision: "approved" | "needs_info", role: string, scope?: AccessScope) {
   const { profile, db } = await currentIdentity();
-  if (!profile || profile.status !== "approved" || profile.identityType !== "huawei_admin") throw new Error("FORBIDDEN");
+  if (!profile || profile.status !== "approved" || profile.identityType !== "huawei_admin" || profile.id === userId)
+    throw new Error("FORBIDDEN");
+  if (!["approved","needs_info"].includes(decision) || !["partner","psm","huawei_admin","huawei_cn","huawei_local"].includes(role))
+    throw new Error("INVALID_DECISION");
+  const psm = role === "psm" && decision === "approved";
+  if (psm && (!scope || !validScope(scope))) throw new Error("INVALID_SCOPE");
   const now = new Date();
-  await db.update(users).set({ status: decision, approvedBy: profile.id, approvedAt: decision === "approved" ? now : null }).where(eq(users.id, userId));
-  await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: profile.id, action: `registration.${decision}`, entityType: "user", entityId: userId, metadata: "{}", createdAt: now });
+  const grant = psm && scope ? {countryScope:JSON.stringify(scope.countryScope),industryScope:JSON.stringify(scope.industryScope)} : {};
+  const result = await db.update(users).set({ ...grant, status: decision, approvedBy: profile.id, approvedAt: decision === "approved" ? now : null })
+    .where(and(eq(users.id,userId),eq(users.status,"pending"),eq(users.identityType,role))).run();
+  if (!result.meta.changes) throw new Error("STALE_APPLICATION");
+  await db.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: profile.id, action: `registration.${decision}`, entityType: "user", entityId: userId, metadata: JSON.stringify({ role, ...grant }), createdAt: now });
   return { ok: true };
 }
 
@@ -616,10 +638,16 @@ export async function getManualOpportunities() {
 
 export async function getInternalOpportunityDetail(opportunityId: string): Promise<Opportunity> {
   const { profile, db } = await currentIdentity();
-  if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) throw new Error("FORBIDDEN");
+  if (!profile || profile.status !== "approved" || (!profile.identityType.startsWith("huawei_") && profile.identityType !== "psm")) throw new Error("FORBIDDEN");
   const id = String(opportunityId || "").trim();
   if (!id || id.length > 160) throw new Error("INVALID_OPPORTUNITY_ID");
-  const opportunity = (await allAvailableOpportunities(db)).find(item => item.id === id);
+  if (profile.identityType === "psm") {
+    const [item] = await getPsmProjects([id]);
+    if (!item) throw new Error("OPPORTUNITY_NOT_FOUND");
+    return item;
+  }
+  const rows = await db.select().from(storedOpportunities).where(eq(storedOpportunities.id, id)).limit(1);
+  const [opportunity] = await allAvailableOpportunities(db, rows);
   if (!opportunity) throw new Error("OPPORTUNITY_NOT_FOUND");
   return opportunity;
 }
@@ -830,6 +858,7 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     .orderBy(desc(auditLogs.createdAt))
     .limit(8);
   const labels: Record<string, { text: string; tone: CollaborationActivityView["tone"] }> = {
+    "opportunity.psm_feedback": { text: "提交了项目反馈", tone: "cyan" },
     "opportunity.manual_created": { text: "新增了机会记录", tone: "green" },
     "opportunity.eplus.converted": { text: "将线索转为 ePlus 机会点", tone: "green" },
     "opportunity.eplus.updated": { text: "更新了 ePlus 归档信息", tone: "cyan" },
@@ -868,8 +897,52 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
   });
 }
 
+export async function getPsmWorkspace(): Promise<LeadDistributionView[]> {
+  const { profile, db } = await currentIdentity();
+  if (!profile) throw new Error("FORBIDDEN");
+  const { email, titles } = await psmAccess(env.DB,profile);
+  const deliveries = await db.select().from(leadDistributions)
+    .where(sql`lower(trim(${leadDistributions.assigneeEmail}))=${email}`).orderBy(desc(leadDistributions.requestedAt));
+  const tasks: LeadDistributionView[] = [];
+  for (const delivery of deliveries) {
+    const ids = parseJson<string[]>(delivery.opportunityIds, []);
+    const visible = ids.filter(id => titles.has(id));
+    if (!visible.length) continue;
+    const partial = visible.length !== ids.length;
+    const row = toDistributionView({...delivery, opportunityIds:JSON.stringify(visible)}, titles, profile.id);
+    // A mixed task has a single decision and free-text notes covering every
+    // entry. Allow reading the in-scope projects but not the shared notes.
+    tasks.push(partial ? {...row, requestNote:"", responseNote:"", industryTags:[], partial:true} : row);
+  }
+  const mail = await db.select({id:pushJobs.id, ids:pushJobs.opportunityIds, at:pushJobs.createdAt})
+    .from(pushJobs).where(sql`${pushJobs.audience}='internal' AND ${pushJobs.channel}='email'
+      AND ${pushJobs.status}='sent' AND instr(','||lower(${pushJobs.recipient})||',', ','||${email}||',')>0`);
+  for (const job of mail) {
+    const ids = parseJson<string[]>(job.ids, []).filter(id => titles.has(id));
+    if (!ids.length) continue;
+    tasks.push({
+      id:"mail-"+job.id, emailPushId:job.id, opportunityIds:ids, opportunityTitles:ids.map(id=>titles.get(id)!),
+      industryTags:[], assigneeId:profile.id, assigneeName:profile.name, assigneeRole:"PSM", status:"email",
+      requestNote:"", responseNote:"", slaHours:null, requestedBy:"", requestedAt:job.at.toISOString(), respondedAt:"",
+    });
+  }
+  return tasks.sort((a,b)=>b.requestedAt.localeCompare(a.requestedAt));
+}
+
+export async function getPsmProjects(ids: string[]) {
+  const { profile, db } = await currentIdentity();
+  if (!profile || !Array.isArray(ids) || !ids.length) throw new Error("FORBIDDEN");
+  const access = await psmAccess(env.DB, profile);
+  if (!ids.every(id => access.titles.has(id))) throw new Error("FORBIDDEN");
+  const rows = await db.select().from(storedOpportunities).where(sql`
+    ${storedOpportunities.id} IN (SELECT value FROM json_each(${JSON.stringify([...new Set(ids)])}))`);
+  if (rows.some(row=>!inScope(scopeOf(profile),row))) throw new Error("FORBIDDEN");
+  return allAvailableOpportunities(db,rows);
+}
+
 export async function getLeadDistributions(catalogOverride?: Opportunity[]) {
   const { profile, db } = await currentIdentity();
+  if (profile?.identityType === "psm") return getPsmWorkspace();
   if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) return [];
   // The dashboard already loads the D1 opportunity catalog for its radar. Reuse
   // that server-side result rather than scanning and parsing every opportunity again.
@@ -902,7 +975,7 @@ export async function getSourceScanRuns() {
 
 export async function getLatestOpportunityRefreshAt(): Promise<string | null> {
   const { profile, db } = await currentIdentity();
-  if (!profile || profile.status !== "approved") return null;
+  if (!profile || profile.status !== "approved" || profile.identityType === "psm") return null;
   const [latest] = await db.select({ finishedAt: sourceScanRuns.finishedAt })
     .from(sourceScanRuns)
     .where(and(realScans, eq(sourceScanRuns.status, "completed")))
@@ -913,13 +986,19 @@ export async function getLatestOpportunityRefreshAt(): Promise<string | null> {
 
 export async function respondLeadDistribution(input: { id: string; decision: "confirmed" | "returned"; note?: string }) {
   const { profile, db } = await currentIdentity();
-  if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) throw new Error("FORBIDDEN");
+  if (!profile || profile.status !== "approved" || (!profile.identityType.startsWith("huawei_") && profile.identityType !== "psm")) throw new Error("FORBIDDEN");
   const status = input.decision;
   const note = input.note?.trim() ?? "";
   if (!["confirmed","returned"].includes(status) || note.length > 500 || (status === "returned" && !note))
     throw new Error("INVALID_FEEDBACK");
   const [row] = await db.select().from(leadDistributions).where(eq(leadDistributions.id, input.id)).limit(1);
   if (!row) throw new Error("NOT_FOUND");
+  if (profile.identityType === "psm") {
+    const {email,titles} = await psmAccess(env.DB,profile);
+    const ids = parseJson<string[]>(row.opportunityIds, []);
+    if (row.assigneeEmail.trim().toLowerCase() !== email || !ids.length || !ids.every(id=>titles.has(id)))
+      throw new Error("FORBIDDEN");
+  }
   if (row.status !== "pending") return { ok: false as const, code: "ALREADY_RESPONDED" };
   const now = new Date();
   const titles = await db.select({id: storedOpportunities.id, title: storedOpportunities.title, titleEn: storedOpportunities.titleEn})
@@ -996,10 +1075,15 @@ export async function recordPush(input: {
   partners?: Array<{ id: string; name: string; manager: string; managerEmail: string }>;
 }) {
   const { profile, db } = await currentIdentity();
-  if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) throw new Error("FORBIDDEN");
+  if (!profile || profile.status !== "approved" || (!profile.identityType.startsWith("huawei_") && profile.identityType !== "psm")) throw new Error("FORBIDDEN");
   const language = input.lang ?? "en";
   checkEdition(input.audience, language);
   const external = input.audience === "partner";
+  if (profile.identityType === "psm") {
+    const access = await psmAccess(env.DB,profile);
+    if (!external || input.channel !== "email" || input.partners?.length ||
+        !input.opportunityIds.every(id=>access.titles.has(id))) throw new Error("FORBIDDEN");
+  }
   const requestedPartnerIds = new Set(input.partners?.map(partner => partner.id) ?? []);
   const directory = external && requestedPartnerIds.size ? await internalPartnerDirectory(db) : [];
   const partners = directory.filter(partner => requestedPartnerIds.has(partner.id))
@@ -1019,7 +1103,9 @@ export async function recordPush(input: {
     const slaHours = input.audience === "partner" ? 168 : 48;
     const slaDueAt = new Date(now.getTime() + slaHours * 3600000).toISOString();
     const ackToken = external ? crypto.randomUUID().replace(/-/g, "") : "";
+    const feedbackKey = !external && input.channel === "email" ? crypto.randomUUID() : undefined;
     const baseMetadata = {
+      feedbackKey,
       partners,
       managers: [...new Set(partners.map(partner => partner.manager))],
       lang: language,
@@ -1034,7 +1120,7 @@ export async function recordPush(input: {
     await db.insert(pushJobs).values({ id, actorId: profile.id, audience: input.audience, channel: input.channel, recipient, opportunityIds: JSON.stringify(selectedOpportunities.map(item => item.id)), metadata: JSON.stringify(baseMetadata), status: "sending", createdAt: now });
     let delivery;
     try {
-      delivery = await deliverNotification({ channel: input.channel, recipient, opportunities: selectedOpportunities, audience: input.audience, actorName: profile.name, lang: language, context: { pushId: id, ackToken, slaDueAt } });
+      delivery = await deliverNotification({ channel: input.channel, recipient, opportunities: selectedOpportunities, audience: input.audience, actorName: profile.name, lang: language, context: { pushId: id, ackToken, feedbackKey, slaDueAt } });
     } catch (error) {
       const code = error instanceof NotificationError ? error.code : "DELIVERY_FAILED";
       const providerMessage = error instanceof Error ? error.message.slice(0, 500) : "Unknown delivery failure";
@@ -1070,11 +1156,34 @@ export async function getPushJobs(catalogOverride?: Opportunity[]) {
   }));
 }
 
-async function requireInternalUser() {
+async function requireInternalUser(allowPsm = false) {
   const { profile } = await currentIdentity();
-  if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_"))
+  if (!profile || profile.status !== "approved" || (!profile.identityType.startsWith("huawei_") && !(allowPsm && profile.identityType === "psm")))
     throw new Error("FORBIDDEN");
   return profile;
+}
+
+async function feedbackContext(push: string, opportunityId: string) {
+  const profile = await requireInternalUser(true);
+  if (profile.identityType === "psm" && !(await psmAccess(env.DB,profile)).titles.has(opportunityId)) throw new Error("FORBIDDEN");
+  const email = profile.email?.trim().toLowerCase();
+  if (!email?.endsWith("@huawei.com") || !push || !opportunityId) throw new Error("FORBIDDEN");
+  return { actorId: profile.id, email, push, opportunityId };
+}
+
+export async function getPsmFeedbackForm(push: string, opportunityId: string) {
+  return feedbackForm(env.DB, await feedbackContext(push, opportunityId));
+}
+
+export async function submitPsmFeedback(input: { push: string; opportunityId: string; key: string; note: string }) {
+  const context = await feedbackContext(input.push, input.opportunityId);
+  return writeFeedback(env.DB, context, input.key, input.note);
+}
+
+export async function getPsmFeedback(input: FeedbackQuery) {
+  const profile = await requireInternalUser();
+  if (profile.identityType !== "huawei_admin") throw new Error("FORBIDDEN");
+  return feedbackInbox(env.DB, input);
 }
 
 export async function getOverviewActivity(through: string) {
@@ -1100,18 +1209,22 @@ export async function getOverviewActivity(through: string) {
 }
 
 export async function getPartnerLocks(input: LockQuery) {
-  await requireInternalUser();
-  return readLockLedger(env.DB, input);
+  const profile = await requireInternalUser(true);
+  const ids = profile.identityType === "psm" ? (await psmAccess(env.DB,profile)).ids : undefined;
+  return readLockLedger(env.DB, input, ids);
 }
 
 export async function savePartnerLock(input: LockEdit) {
-  const profile = await requireInternalUser();
-  return writePartnerLock(env.DB, profile.id, input);
+  const profile = await requireInternalUser(true);
+  const ids = profile.identityType === "psm" ? (await psmAccess(env.DB,profile)).ids : undefined;
+  if (ids && !ids.includes(input.opportunityId)) throw new Error("FORBIDDEN");
+  return writePartnerLock(env.DB, profile.id, input, ids);
 }
 
 export async function getPartnerReceipts(input: ReceiptQuery) {
-  await requireInternalUser();
-  return readPartnerReceipts(env.DB, input);
+  const profile = await requireInternalUser(true);
+  const ids = profile.identityType === "psm" ? (await psmAccess(env.DB,profile)).ids : undefined;
+  return readPartnerReceipts(env.DB, input, ids);
 }
 
 type ReceiptAccess = { id: string; token: string; lang?: "zh" | "en" };
@@ -1194,7 +1307,8 @@ export async function getPartnerPushConfirmation(input: ReceiptAccess): Promise<
 export async function acknowledgePartnerPush(input: ReceiptAccess & { note?: string }) {
   const { row, metadata } = await receiptAccess(input);
   if (!metadata.acknowledgedAt && metadata.ackStatus !== "confirmed" && metadata.ackStatus !== "acknowledged") {
-    const note = input.note?.trim().slice(0, 500) ?? "";
+    const note = input.note?.trim() ?? "";
+    if (note.length > 2000) throw new Error("NOTE_TOO_LONG");
     if (!await recordReceiptEvent(row, input.token, "acknowledged", note)) {
       const current = (await receiptAccess(input)).metadata;
       if (!current.acknowledgedAt && current.ackStatus !== "confirmed" && current.ackStatus !== "acknowledged")

@@ -1,5 +1,8 @@
 "use client";
 
+import { RadarDateFilter } from "./RadarDateFilter";
+import { addedRange, allDates, baghdadDate, matchesAddedDate } from "./radar-date";
+
 import { useState } from "react";
 import type { Opportunity } from "./data";
 import type { LeadDistributionView } from "./actions";
@@ -312,11 +315,13 @@ function Task({
   task,
   zh,
   now,
+  onShare,
   respond,
 }: {
   task: LeadDistributionView;
   zh: boolean;
   now: number;
+  onShare?: (id:string) => void;
   respond: Respond;
 }) {
   const [decision, setDecision] = useState<Decision | null>(null);
@@ -330,7 +335,7 @@ function Task({
       dateStyle: "short",
       timeStyle: "short",
     });
-  const status =
+  const status = task.emailPushId ? (zh ? "邮件 · 查看并反馈" : "Email · Give feedback") :
     task.status === "confirmed"
       ? zh
         ? "已接收"
@@ -357,10 +362,17 @@ function Task({
   return (
     <article className="fu-task">
       <div>
-        <strong>{task.opportunityTitles.join(" / ")}</strong>
-        <p>
-          {task.opportunityIds.join(", ")} · {task.industryTags.join(" / ")}
-        </p>
+        {task.opportunityIds.map((id,index) => (
+          <div className="dispatch-link" key={id}>
+            <a href={"/opportunity-detail?" + new URLSearchParams({id,lang:zh ? "zh":"en",...(task.emailPushId && {push:task.emailPushId})})} target="_blank" rel="noreferrer">
+              <strong>{task.opportunityTitles[index] || id} ↗</strong>
+              <small>{id} · {zh ? "查看详情" : "View details"}</small>
+            </a>
+            {onShare && <button onClick={()=>onShare(id)}>{zh ? "发给伙伴" : "Share with partner"}</button>}
+          </div>
+        ))}
+        {task.partial && <p className="fu-late">{zh ? "仅显示授权项目，请联系管理员拆分任务后再确认。" : "Only authorized items shown. Ask an admin to split this task before responding."}</p>}
+        {task.industryTags.length > 0 && <p>{task.industryTags.join(" / ")}</p>}
         <p>
           {task.assigneeName} · {task.assigneeRole} · {time(Date.parse(task.requestedAt))}
         </p>
@@ -378,7 +390,7 @@ function Task({
         <b className={late ? "fu-late" : ""}>{status}</b>
         <p>{by === null ? (zh ? "未设置时限" : "No time limit") : (zh ? "确认截止 " : "Due ") + time(by)}</p>
         {task.respondedAt ? <p>{time(Date.parse(task.respondedAt))}</p> : null}
-        {task.status === "pending" && !decision && (
+        {!task.partial && task.status === "pending" && !decision && (
           <div className="fu-tabs">
             <button onClick={() => setDecision("returned")}>{zh ? "退回" : "Return"}</button>
             <button className="fu-next" onClick={() => setDecision("confirmed")}>
@@ -387,7 +399,7 @@ function Task({
           </div>
         )}
       </div>
-      {task.status === "pending" && decision && (
+      {!task.partial && task.status === "pending" && decision && (
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -444,32 +456,44 @@ export function DispatchQueue({
   tasks,
   lang,
   now,
+  onShare,
   respond,
   target,
+  onExport,
+  busy,
   back,
   clear,
 }: {
   tasks: LeadDistributionView[];
   lang: Lang;
   now: number;
+  onShare?: (id:string) => void;
   respond: Respond;
   target: string;
-  back: () => void;
+  onExport?: (ids:string[]) => void;
+  busy?: boolean;
+  back?: () => void;
   clear: () => void;
 }) {
   const [filter, setFilter] = useState("all");
   const [owner, setOwner] = useState("");
   const [offset, setOffset] = useState(0);
   const zh = lang === "zh";
-  const scoped = target ? tasks.filter((t) => t.opportunityIds.includes(target)) : tasks;
-  const owners = recipientOptions(scoped);
+  const [dates,setDates] = useState(allDates);
+  const today = baghdadDate(now);
+  const range = addedRange(dates,today);
+  const assigned = target ? tasks.filter(t => t.opportunityIds.includes(target)) : tasks;
+  const day = (task:LeadDistributionView) => baghdadDate(Date.parse(task.requestedAt));
+  const owners = recipientOptions(assigned);
   const selectedOwner = owners.has(owner) ? owner : "";
-  const pool = selectedOwner ? scoped.filter((t) => recipientFilterKey(t) === selectedOwner) : scoped;
+  const scoped = selectedOwner ? assigned.filter(t => recipientFilterKey(t) === selectedOwner) : assigned;
+  const pool = scoped.filter(task => matchesAddedDate(day(task),range));
   const options = [
     ["all", zh ? "全部" : "All"],
     ["overdue", zh ? "超时" : "Overdue"],
     ["pending", zh ? "待确认" : "Pending"],
     ["confirmed", zh ? "已接收" : "Accepted"],
+    ...(tasks.some(task=>task.emailPushId) ? [["email",zh ? "邮件" : "Email"]] : []),
     ["returned", zh ? "已退回" : "Returned"],
   ];
   const matches = (t: LeadDistributionView, key: string) =>
@@ -484,6 +508,7 @@ export function DispatchQueue({
           ? (dueTime(a) ?? Infinity) - (dueTime(b) ?? Infinity)
           : b.requestedAt.localeCompare(a.requestedAt)),
     );
+  const ids = [...new Set(rows.flatMap(row=>row.opportunityIds))];
   const start = pageStart(offset, rows.length);
   return (
     <section id="task-queue" className="panel fu-panel">
@@ -492,7 +517,10 @@ export function DispatchQueue({
           <span className="section-kicker">CONFIRMATION QUEUE</span>
           <h2>{zh ? "确认队列" : "Confirmation queue"}</h2>
         </div>
-        <select
+        {onExport && <button className="fu-next" disabled={busy || !ids.length} onClick={()=>onExport(ids)}>
+          {zh ? "导出筛选结果" : "Export filtered projects"} · {ids.length}
+        </button>}
+        {back && <select
           aria-label={zh ? "责任人" : "Assignee"}
           value={selectedOwner}
           onChange={(e) => {
@@ -506,9 +534,11 @@ export function DispatchQueue({
               {name}
             </option>
           ))}
-        </select>
+        </select>}
       </header>
-      <button onClick={back}>← {zh ? "返回经营总览" : "Back to follow-up"}</button>
+      <RadarDateFilter dispatch lang={lang} today={today} count={scoped.filter(t=>day(t)===today).length}
+        value={dates} onChange={next=>{setDates(next);setOffset(0)}}/>
+      {back && <button onClick={back}>← {zh ? "返回经营总览" : "Back to follow-up"}</button>}
       {target && (
         <button onClick={clear}>
           {target} × {zh ? "清除机会筛选" : "Clear opportunity filter"}
@@ -529,12 +559,12 @@ export function DispatchQueue({
         ))}
       </div>
       <p>
-        {zh
-          ? "按巴格达时间显示。每条任务的决定适用于其中列出的全部机会，提交后无法更改。"
-          : "Baghdad time. Decisions apply to every opportunity listed in a task and are final."}
+        <b>{zh ? `共 ${rows.length} 条任务 · ${ids.length} 个机会点` : `${rows.length} tasks · ${ids.length} unique projects`}</b>
+        {zh ? "　点击项目名称查看详情。接收或退回适用于整条任务，提交后无法更改。"
+          : " · Open a project for details. Accepting or returning applies to the entire task and is final."}
       </p>
       {rows.slice(start, start + 5).map((task) => (
-        <Task key={task.id} task={task} zh={zh} now={now} respond={respond} />
+        <Task key={task.id} task={task} onShare={onShare} zh={zh} now={now} respond={respond} />
       ))}
       {!rows.length && <p>{zh ? "暂无匹配的任务" : "No matching tasks"}</p>}
       <Pager total={rows.length} offset={start} move={setOffset} zh={zh} />

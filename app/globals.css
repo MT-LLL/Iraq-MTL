@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./overview.css";
+@import "./psm.css";
 
 :root {
   --ink: #102a3b;
@@ -1575,3 +1576,50 @@ dialog.eplus-dialog {
   background:#f2fbf8;border:1px solid #b8ded8;border-radius:7px;padding:7px 10px;color:#11665e;font-weight:700;cursor:pointer;overflow-wrap:anywhere
 }
 .directory-choices button[aria-pressed=true],.directory-import button.primary {background:#11665e;color:#fff}
+
+/* Allow paragraphs, long project names and product families to wrap independently. */
+.partner-ack-shell { overflow-wrap: anywhere; }
+.ack-confirm-panel.pending { position: static; grid-template-columns: minmax(0,1fr); }
+.ack-form.ack-form-top { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; }
+.ack-form.ack-form-top textarea, .psm-note textarea {
+  width: 100%; min-height: 10rem; resize: vertical; padding: 14px; line-height: 1.6;
+  font-size: 1rem; font-weight: 400; background: white; color: var(--ink);
+}
+.ack-form button { height: auto; min-height: 44px; line-height: 1.4; padding-block: 10px; white-space: normal; }
+.ack-form.ack-form-top button { justify-self: end; }
+.ack-background, .preview-brief-card p.ack-background { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ack-product-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 22rem),1fr)); gap: 12px; }
+.ack-product-list > div {
+  display: flex; flex-direction: column; align-items: start; gap: 8px;
+  min-width: 0; padding: 16px; line-height: 1.5;
+}
+.ack-product-list :is(span,b,small) { width: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ack-product-list span { font-size: var(--text-label); border-radius: 8px; }
+.ack-product-list small { font-size: var(--text-copy); line-height: 1.6; }
+.ack-facts > div { min-width: 0; }
+@media(max-width: 640px) {
+  .partner-ack-page { padding: 12px 8px; }
+  .partner-ack-shell { padding: 14px; border-radius: 18px; }
+  .partner-ack-hero h1 { font-size: 1.55rem; }
+  .ack-confirm-panel.pending,.ack-form.ack-form-top { padding: 12px; }
+  .ack-form.ack-form-top button { justify-self: stretch; }
+  .ack-opportunity-accordion > .ack-opportunity-summary { flex-wrap: wrap; }
+  .ack-opportunity-summary-main { flex: 1 1 calc(100% - 50px); }
+  .ack-opportunity-expand { margin-left: 43px; white-space: normal; }
+  .ack-opportunity-detail .ack-facts { grid-template-columns: 1fr; }
+}
+.psm-note { padding: 22px; margin-bottom: 18px; background: white; border: 1px solid #d1e7e1; border-radius: 16px; }
+.psm-note h2, .psm-note h3 { color: #076b64; font-size: 1.16rem; font-weight: 750; margin: 0 0 8px; }
+.psm-note form { margin-block: 16px; }
+.psm-note textarea { display: block; margin: 8px 0 14px; border: 1px solid #9ebcb8; border-radius: 10px; }
+.psm-note button { background: #066a64; color: white; border-radius: 8px; padding: 10px 18px; font-weight: 700; cursor: pointer; }
+.psm-note [role] { margin: 12px 0; background: #e8f8f2; padding: 10px; color: #066a64; }
+.psm-note [role=alert] { color: #933b22; background: #fff4ed; }
+.psm-note article, .psm-inbox article { border-top: 1px solid var(--line); padding-block: 14px; }
+.psm-inbox article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; overflow-wrap: anywhere; }
+.psm-inbox article a { color: var(--ink); font-weight: 700; }
+.psm-inbox article button { display: block; color: #036c65; font-size: var(--text-label); cursor: pointer; text-align: left; }
+.psm-inbox article :is(a,button):hover { text-decoration: underline; }
+.psm-inbox article p, .psm-note article p { white-space: pre-wrap; color: var(--ink); font-size: 1rem; line-height: 1.6; margin-top: 5px; }
+.psm-inbox article small, .psm-note article small { color: var(--muted); font-size: var(--text-label); }
+@media(max-width:700px) { .psm-inbox article { grid-template-columns: minmax(0,1fr); gap: 8px; } }
