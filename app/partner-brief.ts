@@ -41,32 +41,53 @@ export function isOfficialTender(item: Opportunity) {
   return item.partnerReview?.sourceTerms === "Official Iraqi government website; public notice link";
 }
 
-// Direct messages can include procurement contacts. Do not publish the internal
-// CRM summary or the personal contact list from a subscription export.
+// A project description from the collectors is distinct from free-form CRM
+// notes, the AI assessment and the partner portal's deliberately short copy.
+function importedBackground(item: Opportunity) {
+  const text = item.summary?.trim() ?? "";
+  if (!text || /^(?:GitHub Actions从MEED自动采集|MEED自动采集|MEED原始导出暂未提供|手工录入机会，等待补充)/i.test(text)) return "";
+  if (item.id.startsWith("MEED-") && /^MEED Projects\b/i.test(item.source)) return text;
+  if (item.id.startsWith("TG-") && /^Telegram Tender\b/i.test(item.source)) {
+    return text.replace(/^Telegram procurement lead \(machine-translated where applicable\): /, "")
+      .replace(/ Review the original source to verify tender ID, deadline, procuring entity, contacts, attachments and ICT work packages\.$/, "");
+  }
+  return "";
+}
+
 export function partnerDeliveryBrief(item: Opportunity, lang: "zh" | "en") {
   const brief = limitedBrief(item, lang);
   const zh = lang === "zh";
   const contacts = new Set<string>();
   const official = isOfficialTender(item) && item.summary.startsWith("Iraq government notice lead: ");
   const fields = official ? item.summary.split(" | ") : [];
-  const field = (label: string) => fields.find(line => line.startsWith(label))?.slice(label.length).trim();
+  const values = (label: string) => fields.filter(line => line.startsWith(label)).map(line => line.slice(label.length).trim()).filter(Boolean);
   const email = (value = "") => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(value) &&
     !/@(?:[\w.-]+\.)?huawei\.com$|\.example$/i.test(value) ? value : "";
   const phone = (value = "") => /^\+?[0-9 ().-]{6,36}$/.test(value) && value.replace(/\D/g, "").length >= 6 ? value : "";
-  const addresses = field("Contact email: ")?.split(/,\s*/).map(email).filter(Boolean) ?? [];
-  const phones = field("Contact phone: ")?.split(/,\s*/).map(phone).filter(Boolean) ?? [];
-  if (addresses.length || phones.length) contacts.add([...addresses, ...phones].slice(0, 4).join(" · "));
-  for (const c of item.contacts ?? []) {
-    if (!c.source || /internal|private|confidential|内部|保密|私人/i.test(c.source) || /@huawei\.com$/i.test(c.email ?? "")) continue;
-    const published = /^(public|official|tender|procurement|公告|招标|公开|政府官网)/i.test(c.source);
-    const office = phone(c.companyPhone);
-    if (!published && !(office && c.company && /meed/i.test(c.source))) continue;
-    const channels = [published && email(c.email), published && phone(c.phone), office].filter(Boolean);
-    if (!channels.length) continue;
-    contacts.add([published && c.name, published && (c.title || c.role), c.company, ...new Set(channels)].filter(Boolean).join(" · "));
-    if (contacts.size >= 3) break;
+  for (const line of values("Contact details: ")) {
+    if (!/@(?:[\w.-]+\.)?huawei\.com\b/i.test(line)) contacts.add(line);
   }
-  const excerpt = field("Project background: ") || field("Scope: ") || field("Iraq government notice lead: ");
+  for (const [label, validate] of [["Contact email: ", email], ["Contact phone: ", phone]] as const) {
+    const entries = values(label).flatMap(line => line.split(/[,;،]/).map(value => validate(value.trim()))).filter(Boolean);
+    if (entries.length) contacts.add([...new Set(entries)].join(" · "));
+  }
+  for (const c of item.contacts ?? []) {
+    if (!c.source || /internal|private|confidential|内部|保密|私人/i.test(c.source) || /@(?:[\w.-]+\.)?huawei\.com$/i.test(c.email ?? "")) continue;
+    const published = /^(public|official|tender|procurement|公告|招标|公开|政府官网)/i.test(c.source);
+    const office = phone(c.companyPhone?.trim());
+    if (!published && !(office && c.company && /meed/i.test(c.source))) continue;
+    const channels = [published && email(c.email?.trim()), published && phone(c.phone?.trim()), office].filter(Boolean);
+    if (!channels.length) continue;
+    const parts = [published && c.name, published && c.title, c.role, c.company, ...channels].filter(Boolean);
+    contacts.add([...new Set(parts)].join(" · "));
+  }
+  const background = new Set([
+    ...values("Project/Tender No.: ").map(value => (zh ? "招标编号 " : "Tender number ") + value),
+    ...values("Iraq government notice lead: "), ...values("Project background: "), ...values("Scope: "),
+    ...values("Deadline: ").map(value => (zh ? "公告截止日期 " : "Published deadline ") + value),
+    ...values("Published amount(s): ").map(value => (zh ? "公告金额 " : "Published amount ") + value),
+    importedBackground(item),
+  ].filter(Boolean));
   const city = /^(待核实|待确认|TBC|unknown|to be verified)$/i.test(item.city) ? "" : localText(lang, item.city, "");
   const country = localTerm(lang, item.country);
   const location = zh ? country + city : [city, country].filter(Boolean).join(", ");
@@ -74,11 +95,11 @@ export function partnerDeliveryBrief(item: Opportunity, lang: "zh" | "en") {
   const industry = localTerm(lang, item.industry);
   const context = zh ? `该项目位于${location}，所属行业为${industry}，目前处于${stage}阶段。`
     : `This project is in the ${industry.toLowerCase()} sector in ${location}. Its current stage is ${stage}.`;
-  const scope = excerpt && (excerpt.length > 420 ? excerpt.slice(0, 417) + "…" : excerpt);
-  const option = brief.solutions[0];
-  const application = option && (zh ? `可探讨采用${option.name}，${option.role}` : `${option.name} may be relevant. ${option.role}`);
+  const description = withoutMeedLinks([...background].join("\n\n"))
+    .replace(/[\w.+-]+@(?:[\w.-]+\.)?huawei\.com\b/gi, "").trim();
   return withoutMeedLinks({
-    ...brief, background: [context, scope || application].filter(Boolean).join(" "),
+    ...brief, background: context + "\n\n" + (description || (zh ? "暂未提供更详细的项目背景，欢迎联系我们了解具体范围。"
+      : "No further project description is available yet. Please contact us for help clarifying the scope.")),
     projectContacts: [...contacts],
   });
 }

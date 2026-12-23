@@ -84,13 +84,13 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
           <input type="hidden" name="push" value={data.id}/>
           <input type="hidden" name="token" value={token}/>
           <input type="hidden" name="lang" value={lang}/>
-          <label>{tr(lang, "反馈备注（可选）", "Feedback note (optional)")}<textarea name="note" maxLength={500} placeholder={tr(lang, "例如：已收到，计划本周确认客户入口和投标资格。", "Example: received; we will verify customer access and bid qualification this week.")}/></label>
+          <label>{tr(lang, "反馈备注（可选）", "Feedback note (optional)")}<textarea name="note" rows={6} maxLength={2000} placeholder={tr(lang, "例如：已收到，计划本周确认客户入口和投标资格。", "Example: received; we will verify customer access and bid qualification this week.")}/></label>
           <button type="submit">{tr(lang, "我已收到并开始跟进", "Confirm receipt and start follow-up")}</button>
         </form>}
       </div>
 
       <div className="ack-opportunity-list">
-        {data.opportunities.map((item, index) => <details className="ack-opportunity-card ack-opportunity-accordion" key={item.id} id={`opportunity-${item.id}`} open={selectedOpportunityId === item.id}>
+        {data.opportunities.map((item, index) => <details className="ack-opportunity-card ack-opportunity-accordion" key={item.id} id={`opportunity-${item.id}`} open={selectedOpportunityId === item.id || (!selectedOpportunityId && data.opportunities.length === 1)}>
           <summary className="ack-opportunity-summary">
             <span className="ack-opportunity-number">{String(index + 1).padStart(2, "0")}</span>
             <span className="ack-opportunity-summary-main"><strong>{item.title}</strong><small>{item.id} · {item.meta}</small></span>
@@ -104,13 +104,13 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
               <div><small>{tr(lang, "资金状态", "Funding")}</small><strong>{item.funding}</strong></div>
               {item.source && <div><small>{tr(lang, "来源", "Source")}</small><strong>{item.source}</strong></div>}
             </div>
-            <section className="ack-block"><strong>{tr(lang, "项目背景与介绍", "Project background and introduction")}</strong><p>{item.background}</p></section>
-            <section className="ack-block">
+            <section className="ack-block"><strong>{tr(lang, "项目背景与介绍", "Project background and introduction")}</strong><p dir="auto" className="ack-background">{item.background}</p></section>
+            {item.solutions.length > 0 && <section className="ack-block">
               <strong>{tr(lang, "方案方向", "Solution options")}</strong>
               <div className="ack-product-list">{item.solutions.map((solution, i) => <div key={i}>
                 <span>{solution.domain}</span><b>{solution.name}</b><small>{solution.role}</small>
               </div>)}</div>
-            </section>
+            </section>}
             {item.projectContacts.length > 0 && <section className="ack-block contact">
               <strong>{tr(lang,"项目联系人","Project contacts")}</strong>
               {item.projectContacts.map(contact => <p key={contact}>{contact}</p>)}

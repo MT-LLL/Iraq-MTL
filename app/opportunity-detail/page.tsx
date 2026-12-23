@@ -1,5 +1,5 @@
 import { ReadingToggle } from "../ReadingToggle";
-import { getInternalOpportunityDetail } from "../actions";
+import { getInternalOpportunityDetail, getPsmFeedbackForm } from "../actions";
 import { contactDetails } from "../localization";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -27,6 +27,8 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
       <p>{tr(lang, "请先使用获授权的华为内部账号登录 MTL 平台，然后重新打开邮件中的链接。", "Sign in to MTL with an authorized Huawei internal account, then reopen the email link.")}</p>
     </section></main>;
   }
+  const push = single(params.push);
+  const feedback = push ? await getPsmFeedbackForm(push, id).catch(() => null) : null;
   const analysis = item.opportunityAnalysis;
   const contact = contactDetails(item, lang);
   const contacts = item.contacts ?? [];
@@ -59,6 +61,30 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,190px),1fr))", gap: 14, marginBottom: 20 }}>
         {[[tr(lang,"项目金额","PROJECT VALUE"), item.value, "◆"],[tr(lang,"可服务空间","ADDRESSABLE SPACE"), item.addressable, "◈"],[tr(lang,"关键时间窗口","TIME WINDOW"), item.deadline, "◷"],[tr(lang,"资金状态","FUNDING STATUS"), item.funding, "●"]].map(([label,value,icon]) => <div key={String(label)} style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 16, padding: "18px 19px", boxShadow: "0 8px 24px rgba(29,68,72,.06)" }}><div style={{ display: "flex", justifyContent: "space-between", color: "#628087", fontSize: "var(--text-label)", letterSpacing: .7 }}><span>{label}</span><span style={{ color: "#0b8a82" }}>{icon}</span></div><strong style={{ display: "block", marginTop: 10, fontSize: "1.1875rem", lineHeight: 1.3, color: "#183940" }}>{String(value || "—")}</strong></div>)}
       </section>
+      {push && <section id="psm-feedback" className="psm-note">
+        <h2>{tr(lang, "PSM 跟进备注", "PSM feedback")}</h2>
+        <strong>{lang === "zh" ? item.title : item.titleEn || item.title} · {id}</strong>
+        {!feedback ? <p role="alert">{tr(lang, "请用收到该邮件的内部账号登录后重新打开邮件链接。", "Please sign in with the internal account that received this email and reopen the link.")}</p> : <>
+          {feedback.notes.some(row => row.id === single(params.saved)) &&
+            <p role="status">{tr(lang, "备注已保存，管理员可在「线索分发」查看。", "Feedback saved. Administrators can see it under Lead Dispatch.")}</p>}
+          {single(params.retry) === "1" && <p role="alert">{tr(lang, "备注未保存，请在下方重新填写并提交。", "Feedback was not saved. Please enter your note below and try again.")}</p>}
+          <form method="post" action="/opportunity-detail/feedback">
+            <input type="hidden" name="push" value={push}/>
+            <input type="hidden" name="id" value={id}/>
+            <input type="hidden" name="key" value={feedback.key}/>
+            <input type="hidden" name="lang" value={lang}/>
+            <label>{tr(lang, "请填写跟进进展、下一步计划或所需支持。仅您和管理员可见。", "Share progress, next steps or support needed. Only you and administrators can read your note.")}
+              <textarea name="note" rows={6} maxLength={2000} required/>
+            </label>
+            <button type="submit">{tr(lang, "提交反馈", "Submit feedback")}</button>
+          </form>
+          {feedback.notes.length > 0 && <h3>{tr(lang,"您最近提交的备注", "Your recent notes")}</h3>}
+          {feedback.notes.map(note => <article key={note.id}>
+            <small>{new Date(note.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-GB", {timeZone:"Asia/Baghdad"})} · UTC+3</small>
+            <p dir="auto">{note.note}</p>
+          </article>)}
+        </>}
+      </section>}
       <section className="opportunity-detail-columns">
         <div>
           <section style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 18, padding: "24px 26px", marginBottom: 16 }}><div style={{ color: "#0b837c", fontSize: "var(--text-copy)", fontWeight: 800, letterSpacing: 1 }}>{tr(lang,"01 · GPT 核心推断","01 · GPT CORE ASSESSMENT")}</div><p style={{ ...textStyle, margin: "14px 0 0", fontSize: "1rem", color: "#25474e" }}>{demand}</p>{factsVsInference ? <div style={{ marginTop: 18, padding: "15px 17px", borderLeft: "4px solid #0b8a82", background: "#f2f8f7" }}><b>{tr(lang,"事实与推断","FACTS VS. INFERENCE")}</b><p style={{ ...textStyle, margin: "8px 0 0" }}>{factsVsInference}</p></div> : null}</section>

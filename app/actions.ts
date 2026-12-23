@@ -9,6 +9,7 @@ import { withoutMeedLinks } from "./publication";
 import { renderReport } from "./report-render";
 import { internalPartnerDirectory } from "./internal-resources";
 import { receiptOrigin } from "./receipt-url";
+import { feedbackForm, feedbackInbox, writeFeedback, type FeedbackQuery } from "./psm-feedback";
 import { readPartnerProgress, readLockLedger, writePartnerLock, type LockQuery, type LockEdit } from "./partner-locks";
 import { readPartnerReceipts, type ReceiptQuery } from "./partner-receipts";
 import { partnerBrief, partnerDeliveryBrief, partnerSafeOpportunities } from "./partner-brief";
@@ -619,7 +620,8 @@ export async function getInternalOpportunityDetail(opportunityId: string): Promi
   if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_")) throw new Error("FORBIDDEN");
   const id = String(opportunityId || "").trim();
   if (!id || id.length > 160) throw new Error("INVALID_OPPORTUNITY_ID");
-  const opportunity = (await allAvailableOpportunities(db)).find(item => item.id === id);
+  const rows = await db.select().from(storedOpportunities).where(eq(storedOpportunities.id, id)).limit(1);
+  const [opportunity] = await allAvailableOpportunities(db, rows);
   if (!opportunity) throw new Error("OPPORTUNITY_NOT_FOUND");
   return opportunity;
 }
@@ -830,6 +832,7 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     .orderBy(desc(auditLogs.createdAt))
     .limit(8);
   const labels: Record<string, { text: string; tone: CollaborationActivityView["tone"] }> = {
+    "opportunity.psm_feedback": { text: "提交了项目反馈", tone: "cyan" },
     "opportunity.manual_created": { text: "新增了机会记录", tone: "green" },
     "opportunity.eplus.converted": { text: "将线索转为 ePlus 机会点", tone: "green" },
     "opportunity.eplus.updated": { text: "更新了 ePlus 归档信息", tone: "cyan" },
@@ -1019,7 +1022,9 @@ export async function recordPush(input: {
     const slaHours = input.audience === "partner" ? 168 : 48;
     const slaDueAt = new Date(now.getTime() + slaHours * 3600000).toISOString();
     const ackToken = external ? crypto.randomUUID().replace(/-/g, "") : "";
+    const feedbackKey = !external && input.channel === "email" ? crypto.randomUUID() : undefined;
     const baseMetadata = {
+      feedbackKey,
       partners,
       managers: [...new Set(partners.map(partner => partner.manager))],
       lang: language,
@@ -1034,7 +1039,7 @@ export async function recordPush(input: {
     await db.insert(pushJobs).values({ id, actorId: profile.id, audience: input.audience, channel: input.channel, recipient, opportunityIds: JSON.stringify(selectedOpportunities.map(item => item.id)), metadata: JSON.stringify(baseMetadata), status: "sending", createdAt: now });
     let delivery;
     try {
-      delivery = await deliverNotification({ channel: input.channel, recipient, opportunities: selectedOpportunities, audience: input.audience, actorName: profile.name, lang: language, context: { pushId: id, ackToken, slaDueAt } });
+      delivery = await deliverNotification({ channel: input.channel, recipient, opportunities: selectedOpportunities, audience: input.audience, actorName: profile.name, lang: language, context: { pushId: id, ackToken, feedbackKey, slaDueAt } });
     } catch (error) {
       const code = error instanceof NotificationError ? error.code : "DELIVERY_FAILED";
       const providerMessage = error instanceof Error ? error.message.slice(0, 500) : "Unknown delivery failure";
@@ -1075,6 +1080,28 @@ async function requireInternalUser() {
   if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_"))
     throw new Error("FORBIDDEN");
   return profile;
+}
+
+async function feedbackContext(push: string, opportunityId: string) {
+  const profile = await requireInternalUser();
+  const email = profile.email?.trim().toLowerCase();
+  if (!email?.endsWith("@huawei.com") || !push || !opportunityId) throw new Error("FORBIDDEN");
+  return { actorId: profile.id, email, push, opportunityId };
+}
+
+export async function getPsmFeedbackForm(push: string, opportunityId: string) {
+  return feedbackForm(env.DB, await feedbackContext(push, opportunityId));
+}
+
+export async function submitPsmFeedback(input: { push: string; opportunityId: string; key: string; note: string }) {
+  const context = await feedbackContext(input.push, input.opportunityId);
+  return writeFeedback(env.DB, context, input.key, input.note);
+}
+
+export async function getPsmFeedback(input: FeedbackQuery) {
+  const profile = await requireInternalUser();
+  if (profile.identityType !== "huawei_admin") throw new Error("FORBIDDEN");
+  return feedbackInbox(env.DB, input);
 }
 
 export async function getOverviewActivity(through: string) {
@@ -1194,7 +1221,8 @@ export async function getPartnerPushConfirmation(input: ReceiptAccess): Promise<
 export async function acknowledgePartnerPush(input: ReceiptAccess & { note?: string }) {
   const { row, metadata } = await receiptAccess(input);
   if (!metadata.acknowledgedAt && metadata.ackStatus !== "confirmed" && metadata.ackStatus !== "acknowledged") {
-    const note = input.note?.trim().slice(0, 500) ?? "";
+    const note = input.note?.trim() ?? "";
+    if (note.length > 2000) throw new Error("NOTE_TOO_LONG");
     if (!await recordReceiptEvent(row, input.token, "acknowledged", note)) {
       const current = (await receiptAccess(input)).metadata;
       if (!current.acknowledgedAt && current.ackStatus !== "confirmed" && current.ackStatus !== "acknowledged")
