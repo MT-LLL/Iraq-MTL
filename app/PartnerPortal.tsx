@@ -1,5 +1,6 @@
 "use client";
 
+import { useInterfaceLanguage } from "./InterfaceLanguage";
 import { LogoutButton } from "./LogoutButton";
 import { ReadingToggle } from "./ReadingToggle";
 
@@ -37,7 +38,7 @@ export type PartnerOpportunityView = {
 type Profile = { name: string; organization: string };
 
 export function PartnerPortal({ profile, items, latestOpportunityRefreshAt }: { profile: Profile; items: PartnerOpportunityView[]; latestOpportunityRefreshAt: string | null }) {
-  const [lang, setLang] = useState<"zh" | "en">("zh");
+  const [lang, setLang] = useInterfaceLanguage();
   const [search, setSearch] = useState("");
   const [country, setCountry] = useState("all");
   const [selectedId, setSelectedId] = useState(items[0]?.id ?? "");

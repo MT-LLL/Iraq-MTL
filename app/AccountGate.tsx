@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { getCurrentAccountState, submitRegistration } from "./actions";
+import { useInterfaceLanguage } from "./InterfaceLanguage";
+import { LanguageSwitch } from "./LanguageSwitch";
 import { LogoutButton } from "./LogoutButton";
 import { ScopeFields } from "./ScopeFields";
 import { validScope, type AccessScope } from "./access-scope";
@@ -23,6 +25,10 @@ export function AccountGate({
   authUser: { name: string; email: string };
   profile: AppProfile | null;
 }) {
+  const [lang, setLang] = useInterfaceLanguage();
+  const zh = lang === "zh";
+  const t = (chinese: string, english: string) => (zh ? chinese : english);
+  const languageMenu = <LanguageSwitch label={t("界面语言", "Language")} value={lang} onChange={setLang} />;
   const [name, setName] = useState(profile?.name || (authUser.name === authUser.email ? "" : authUser.name));
   const [organization, setOrganization] = useState(
     profile?.organization || (/@huawei\.com$/i.test(authUser.email) ? "Huawei" : ""),
@@ -36,7 +42,12 @@ export function AccountGate({
     industryScope: profile?.industryScope ?? [],
   });
   const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState<"profile" | "scope" | "request" | null>(null);
+  const messages = {
+    profile: t("请填写姓名和组织", "Enter your name and organization."),
+    scope: t("请至少选择一个负责国家和一个行业", "Select at least one country and one industry."),
+    request: t("提交失败，请检查申请资料后重试", "We couldn’t submit your request. Check your details and try again."),
+  };
   useEffect(() => {
     if (profile?.status !== "pending") return;
     const timer = window.setInterval(() => {
@@ -53,121 +64,158 @@ export function AccountGate({
   if (profile?.status === "approved") return null;
   if (!authUser.email || (profile && profile.status !== "needs_info"))
     return (
-      <div className="account-screen">
+      <div className="account-screen" lang={lang}>
         <div className="account-card pending-card">
-          <span className="account-logo">MT</span>
+          <div className="gate-header">
+            <span className="account-logo">MT</span>
+            {languageMenu}
+          </div>
           <small>{PLATFORM_EN}</small>
           <h1>
             {!authUser.email
-              ? "需要先完成访问身份认证"
+              ? t("需要先完成访问身份认证", "Sign in to continue")
               : profile?.status === "pending"
-                ? "账户等待管理员确认"
-                : "账号暂不可用"}
+                ? t("账户等待管理员确认", "Your request is awaiting approval")
+                : t("账号暂不可用", "Account unavailable")}
           </h1>
           <p>{authUser.email}</p>
-          {profile?.status === "pending" && <p>审批通过后本页会自动刷新。您也可以使用其他账号登录。</p>}
+          {profile?.status === "pending" && (
+            <p>
+              {t(
+                "审批通过后本页会自动刷新。您也可以使用其他账号登录。",
+                "This page refreshes automatically after approval. You can also sign in with another account.",
+              )}
+            </p>
+          )}
           <a className="primary" href="./">
-            {authUser.email ? "刷新状态" : "重新登录"}
+            {authUser.email ? t("刷新状态", "Check status") : t("重新登录", "Sign in again")}
           </a>
-          <LogoutButton />
+          <LogoutButton lang={lang} />
         </div>
       </div>
     );
 
   const submit = async () => {
     if (!name.trim() || !organization.trim()) {
-      setMessage("请填写姓名和组织");
+      setError("profile");
       return;
     }
     if (identityType === "psm" && !validScope(scope)) {
-      setMessage("请至少选择一个负责国家和一个行业");
+      setError("scope");
       return;
     }
     setSubmitting(true);
-    setMessage("");
+    setError(null);
     try {
       await submitRegistration({ name, organization, phone, identityType, ...scope });
       window.location.reload();
     } catch {
-      setMessage("提交失败，请检查申请资料后重试");
+      setError("request");
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="account-screen access-screen">
+    <div className="account-screen access-screen" lang={lang}>
       <div className="account-splash">
         <span>IRAQ · MTL</span>
         <h1>
-          项目分发与
+          {t("项目分发与", "Lead distribution")}
           <br />
-          <em>伙伴协同</em>
+          <em>{t("伙伴协同", "Partner collaboration")}</em>
         </h1>
-        <p>选择您在项目中的角色。管理员将核对申请身份及负责范围。</p>
+        <p>
+          {t(
+            "选择您在项目中的角色。管理员将核对申请身份及负责范围。",
+            "Choose your role. An administrator will review your request and the scope of your access.",
+          )}
+        </p>
         <div>
           <i />
-          邮箱验证码已完成身份认证
+          {t("邮箱验证码已完成身份认证", "Email verified")}
         </div>
       </div>
       <div className="account-card registration-card">
-        <small>{profile ? "申请已退回，请补充资料" : "首次使用 · 完善账户"}</small>
-        <h2>注册{PLATFORM_ZH}</h2>
+        {languageMenu}
+        <small>
+          {profile
+            ? t("申请已退回，请补充资料", "Please update your details and resubmit")
+            : t("首次使用 · 完善账户", "New account · Complete your profile")}
+        </small>
+        <h2>{zh ? <>注册{PLATFORM_ZH}</> : "Register for Iraq Partner MTL"}</h2>
         <p>{authUser.email}</p>
-        <LogoutButton />
+        <LogoutButton lang={lang} />
         <div className="registration-flow">
           <span className="done">
-            1<i>✓</i>邮箱认证
+            1<i>✓</i>
+            {t("邮箱认证", "Email verified")}
           </span>
           <span className="active">
-            2<i>…</i>填写资料
+            2<i>…</i>
+            {t("填写资料", "Your details")}
           </span>
           <span>
-            3<i>○</i>管理员审批
+            3<i>○</i>
+            {t("管理员审批", "Admin review")}
           </span>
           <span>
-            4<i>○</i>正式进入
+            4<i>○</i>
+            {t("正式进入", "Access granted")}
           </span>
         </div>
         <label>
-          姓名
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="请输入真实姓名" />
-        </label>
-        <label>
-          手机号码（选填）
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} />
-        </label>
-        <label>
-          组织
+          {t("姓名", "Full name")}
           <input
-            value={organization}
-            onChange={(e) => setOrganization(e.target.value)}
-            placeholder="Huawei / Partner company"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t("请输入真实姓名", "Enter your full name")}
           />
         </label>
         <label>
-          申请身份
+          {t("手机号码（选填）", "Phone (optional)")}
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} />
+        </label>
+        <label>
+          {t("组织", "Organization")}
+          <input
+            value={organization}
+            onChange={(e) => setOrganization(e.target.value)}
+            placeholder={t("华为或伙伴公司名称", "Huawei or partner company")}
+          />
+        </label>
+        <label>
+          {t("申请身份", "Requested role")}
           <select value={identityType} onChange={(e) => setIdentityType(e.target.value as typeof identityType)}>
-            <option value="psm">PSM · 行业解决方案经理</option>
-            <option value="huawei_admin">系统管理员</option>
-            <option value="partner">伙伴</option>
+            <option value="psm">{t("PSM · 行业解决方案经理", "PSM · Industry Solution Manager")}</option>
+            <option value="huawei_admin">{t("系统管理员", "System administrator")}</option>
+            <option value="partner">{t("伙伴", "Partner")}</option>
           </select>
         </label>
-        {identityType === "psm" && <ScopeFields value={scope} change={setScope} />}
+        {identityType === "psm" && <ScopeFields zh={zh} value={scope} change={setScope} />}
         <div className="registration-note">
           {identityType === "psm"
-            ? "审批通过后可查看授权范围内分发给您的项目、导出数据并跟进伙伴反馈。"
+            ? t(
+                "审批通过后可查看授权范围内分发给您的项目、导出数据并跟进伙伴反馈。",
+                "Once approved, you can view and export projects assigned to you in your approved countries and industries, and track partner feedback.",
+              )
             : identityType === "huawei_admin"
-              ? "系统管理员可查看全部业务数据并审批账号。此申请需由现有管理员审核。"
-              : "伙伴账号可访问已公开的伙伴项目资料。"}
+              ? t(
+                  "系统管理员可查看全部业务数据并审批账号。此申请需由现有管理员审核。",
+                  "Administrators can view all business data and approve accounts. An existing administrator must approve your request.",
+                )
+              : t(
+                  "伙伴账号可访问已公开的伙伴项目资料。",
+                  "Partners can view project information published for partners.",
+                )}
         </div>
-        {message && (
+        {error && (
           <div className="form-error" role="alert">
-            {message}
+            {messages[error]}
           </div>
         )}
         <button className="primary" disabled={submitting} onClick={submit}>
-          {submitting ? "正在提交…" : "提交注册申请 →"}
+          {submitting ? t("正在提交…", "Submitting…") : t("提交注册申请 →", "Submit request →")}
         </button>
       </div>
     </div>

@@ -10,6 +10,7 @@ import {
 } from "./actions";
 import { DispatchQueue, type Respond } from "./FollowUpPanel";
 import { PartnersView, ExportModal, ShareModal } from "./OpsConsole";
+import { useInterfaceLanguage } from "./InterfaceLanguage";
 import { LogoutButton } from "./LogoutButton";
 import { ReadingToggle } from "./ReadingToggle";
 import { markets, sectors } from "./access-scope";
@@ -24,7 +25,7 @@ type Props = {
 };
 
 export function PsmConsole({ profile, initialTasks, initialNow, emailReady }: Props) {
-  const [lang, setLang] = useState<"zh" | "en">("zh");
+  const [lang, setLang] = useInterfaceLanguage();
   const zh = lang === "zh";
   const [partners, setPartners] = useState(false);
   const [tasks, setTasks] = useState(initialTasks);
