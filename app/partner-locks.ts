@@ -22,7 +22,7 @@ const reviewPeriod = 30 * 86400000;
 
 // One candidate per project and recipient, even across repeated or multi-project sends.
 // A newer acknowledgement updates feedback without resetting the internal progress clock.
-const ledger = receiptQuery() + `, confirmed AS (
+const ledger = (scoped = false) => receiptQuery("", scoped) + `, confirmed AS (
   SELECT r.id receiptId, p.value opportunityId, lower(trim(r.recipient)) recipient,
     unixepoch(r.acknowledgedAt)*1000 confirmedAt,
     coalesce(json_extract(r.meta,'$.acknowledgementNote'),'') feedback,
@@ -55,7 +55,7 @@ export type PartnerProgress = Pick<LockRow, "opportunityId" | "recipient" | "con
 // own delivery state and must not erase the previous reply or duplicate a pair.
 export async function readPartnerProgress(db: D1Database) {
   const now = Date.now();
-  const rows = await db.prepare(ledger + `, deliveries AS (
+  const rows = await db.prepare(ledger() + `, deliveries AS (
     SELECT p.value opportunityId, lower(trim(r.recipient)) recipient, r.created_at sentAt, r.state delivery,
       row_number() OVER (PARTITION BY p.value,lower(trim(r.recipient))
         ORDER BY r.created_at DESC,r.id DESC) rank
@@ -71,14 +71,15 @@ export async function readPartnerProgress(db: D1Database) {
   return rows.results;
 }
 
-export async function readLockLedger(db: D1Database, input: LockQuery): Promise<LockPage> {
+export async function readLockLedger(db: D1Database, input: LockQuery, ids?: string[]): Promise<LockPage> {
   if (!lockFilters.includes(input.status) || !Number.isSafeInteger(input.page) || input.page < 1)
     throw new Error("INVALID_LOCK_QUERY");
   const now = Date.now();
   const term = input.search.trim().slice(0, 160).toLowerCase();
-  const params = [now, now - reviewPeriod, term];
-  const query = ledger + `, filtered AS (
-    SELECT * FROM ledger WHERE instr(lower(recipient||' '||opportunityId||' '||title||' '||
+  const scope = ids ? [JSON.stringify(ids)] : [];
+  const params = [...scope, now, now - reviewPeriod, ...scope, term];
+  const query = ledger(!!ids) + `, filtered AS (
+    SELECT * FROM ledger WHERE ${ids ? "opportunityId IN (SELECT value FROM json_each(?)) AND" : ""} instr(lower(recipient||' '||opportunityId||' '||title||' '||
       coalesce(titleEn,'')||' '||workPackage||' '||owner),?)
   )`;
   const counts = { all: 0, candidate: 0, active: 0, review: 0, expired: 0, closed: 0 };
@@ -114,7 +115,7 @@ function sixMonthsFrom(now: number) {
   return date.getTime();
 }
 
-export async function writePartnerLock(db: D1Database, actor: string, input: LockEdit) {
+export async function writePartnerLock(db: D1Database, actor: string, input: LockEdit, ids?: string[]) {
   const { action, version, opportunityId, receiptId, lockId } = input;
   const work = typeof input.workPackage === "string" ? input.workPackage.trim() : "";
   const note = typeof input.note === "string" ? input.note.trim() : "";
@@ -129,7 +130,7 @@ export async function writePartnerLock(db: D1Database, actor: string, input: Loc
   // Use the server's confirmed recipient. Check uniqueness and the previous edit
   // in the same transaction as the progress event to protect against stale tabs.
   const mutation = !lockId
-    ? db.prepare(receiptQuery("AND j.id=?") + `
+    ? db.prepare(receiptQuery("AND j.id=?", !!ids) + `
         INSERT INTO partner_locks(id,opportunity_id,partner_organization,work_package,huawei_owner_id,
           status,non_exclusive,accepted_at,last_progress_at,expires_at,created_at)
         SELECT ?,o.id,lower(trim(r.recipient)),?,?,'active',1,?,?,?,?
@@ -137,7 +138,7 @@ export async function writePartnerLock(db: D1Database, actor: string, input: Loc
         WHERE r.state='confirmed' AND trim(r.recipient)<>'' AND o.id IN (SELECT value FROM json_each(r.ids))
           AND NOT EXISTS (SELECT 1 FROM partner_locks WHERE opportunity_id=o.id
             AND lower(trim(partner_organization))=lower(trim(r.recipient)))`)
-      .bind(receiptId, id, work, actor, now, now, sixMonthsFrom(now), now, opportunityId)
+      .bind(...(ids ? [JSON.stringify(ids)] : []), receiptId, id, work, actor, now, now, sixMonthsFrom(now), now, opportunityId)
     : db.prepare(`UPDATE partner_locks SET status=?,work_package=CASE WHEN ?='closed' THEN work_package ELSE ? END,last_progress_at=?,
         accepted_at=CASE WHEN ?='start' THEN ? ELSE accepted_at END,
         expires_at=CASE WHEN ?='start' THEN ? ELSE expires_at END

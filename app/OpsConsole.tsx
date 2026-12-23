@@ -3,6 +3,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { releaseV2, countrySourceStrategies, enrichmentFieldMatrix, enrichmentSourcePlaybook, huaweiOfficialSolutionCatalog, type IndustryDispatchOwner, marketingContentLibrary, meedAudit, meedLatestIngestion, meedLiveVerification, opportunities, opportunityRadarLayers, partnerDirectory as demoDirectory, sourceConnectorConfig, sourceCoverage, sourceKeywordLibrary, sourceScanCadencePlan, type Country, type MarketingContent, type MarketingContentType, type Opportunity, type PartnerDirectoryEntry, type Priority } from "./data";
 import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportunity, decideRegistration, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPendingRegistrations, getSourceScanRunCount, getSourceScanRuns, getLatestOpportunityRefreshAt, recordPush, respondLeadDistribution, saveOpportunityView, setOpportunityTracking, type CollaborationActivityView, type LeadDistributionView, type OpportunityTrackingView, type PendingRegistrationView, type PushJobView, type SourceScanRunView } from "./actions";
+import { ScopeFields } from "./ScopeFields";
+import { validScope, type AccessScope } from "./access-scope";
 import type { AppProfile } from "./AccountGate";
 import { addedRange, allDates, baghdadDate, matchesAddedDate, type AddedFilter } from "./radar-date";
 import { IndustryDirectory } from "./IndustryDirectory";
@@ -724,7 +726,7 @@ function UpdatesView({ lang, scanRuns }: { lang: Lang; scanRuns: SourceScanRunVi
   </div>;
 }
 
-function PartnersView({ lang, tracking }: { lang: Lang; tracking: Map<string, OpportunityTrackingView> }) {
+export function PartnersView({ lang, tracking }: { lang: Lang; tracking: Map<string, OpportunityTrackingView> }) {
   const [ledger, setLedger] = useState<string | null>(null);
   const switcher = useRef<HTMLDivElement>(null);
   function showPartner(recipient: string) {
@@ -964,12 +966,50 @@ function EmailPushView({ lang, items, canInternal, deliveryStatus, pushJobs, onC
   </div>;
 }
 
-function ApprovalsView({ lang, queue, onQueueChange, onRefresh, refreshing, onToast }: { lang: Lang; queue: PendingRegistrationView[]; onQueueChange: (queue: PendingRegistrationView[]) => void; onRefresh: () => void; refreshing: boolean; onToast: (message: string) => void }) {
-  const identityLabel = (identityType: string) => identityType === "partner" ? tr(lang,"伙伴","Partner") : identityType === "huawei_cn" ? tr(lang,"华为中方员工","Huawei CN employee") : identityType === "huawei_local" ? tr(lang,"华为本地员工","Huawei local employee") : identityType;
-  const decide = async (id: string, approved: boolean) => { const user = queue.find(item => item.id === id); try { await decideRegistration(id,approved?'approved':'needs_info'); onQueueChange(queue.filter(item => item.id !== id)); onToast(approved ? tr(lang,`${user?.name} 的账户申请已批准`,`${user?.name}'s account was approved`) : tr(lang,`${user?.name} 的申请已退回补充`,`${user?.name}'s application was returned`)); } catch { onToast(tr(lang,'操作失败：仅华为管理员可审批','Action failed: Huawei administrator access required')); } };
-  return <div className="workspace-view"><div className="view-intro"><div><span className="section-kicker">ACCESS CONTROL</span><h1>{tr(lang,"账户审批","Account Approval")}</h1><p>{tr(lang,"邮箱验证码仅完成身份认证；身份、企业关系和数据范围需由华为管理员确认。","Email OTP verifies identity only; a Huawei administrator must approve role, organization and data scope.")}</p></div><span className="admin-badge">{tr(lang,"管理员操作区","Admin workspace")}</span></div>
-    <div className="approval-summary"><div><strong>{queue.length}</strong><span>{tr(lang,"待审批","Pending")}</span></div><div><strong>≤30s</strong><span>{tr(lang,"待办刷新","Queue refresh")}</span></div><div><strong>4</strong><span>{tr(lang,"准入步骤","Access steps")}</span></div><div><strong>100%</strong><span>{tr(lang,"审计留痕","Audit trail")}</span></div></div>
-    <section className="panel approval-panel"><div className="panel-head"><div><h2>{tr(lang,"注册审核待办","Registration review queue")}</h2><span>{tr(lang,"核验身份后批准进入，或退回补充资料","Verify the applicant, then approve access or request more information")}</span></div><button onClick={onRefresh} disabled={refreshing}>{refreshing ? tr(lang,"刷新中…","Refreshing…") : tr(lang,"刷新待办","Refresh queue")}</button></div>{queue.length === 0 ? <div className="empty-state">✓ {tr(lang,"当前没有待处理申请","No pending registration requests")}</div> : <div className="approval-list">{queue.map(user => <div className="approval-card" key={user.id}><span className="avatar large">{user.name.split(' ').map(p=>p[0]).join('').slice(0,2)}</span><div className="applicant"><strong>{user.name}</strong><span>{user.organization}</span><small>{user.email} · {new Date(user.createdAt).toLocaleDateString(lang==='zh'?'zh-CN':'en-GB')} {tr(lang,"提交","submitted")}</small></div><div className="application-scope"><small>{tr(lang,"申请身份","Requested role")}</small><strong>{identityLabel(user.identityType)}</strong><span>Iraq</span></div><div className="risk-note"><small>{tr(lang,"核验提示","Verification")}</small><strong>{user.email.endsWith('@huawei.com')?tr(lang,'华为域账号','Huawei domain'):tr(lang,'企业关系待核验','Verify company relationship')}</strong></div><div className="approval-actions"><button onClick={() => decide(user.id,false)}>{tr(lang,"要求补充","Request details")}</button><button className="approve" onClick={() => decide(user.id,true)}>{tr(lang,"批准并授权","Approve access")}</button></div></div>)}</div>}
+export function ApprovalsView({ lang, queue, onQueueChange, onRefresh, refreshing, onToast }: { lang: Lang; queue: PendingRegistrationView[]; onQueueChange: (queue: PendingRegistrationView[]) => void; onRefresh: () => void; refreshing: boolean; onToast: (message: string) => void }) {
+  const [edits,setEdits] = useState<Record<string,AccessScope>>({});
+  const [confirmed,setConfirmed] = useState<Record<string,boolean>>({});
+  const [saving,setSaving] = useState(false);
+  async function decide(user:PendingRegistrationView, approve:boolean) {
+    setSaving(true);
+    try {
+      await decideRegistration(user.id, approve ? "approved" : "needs_info", user.identityType, edits[user.id] ?? {countryScope:user.countryScope,industryScope:user.industryScope});
+      onQueueChange(queue.filter(item => item.id !== user.id));
+      onToast(user.name + (approve ? tr(lang," 已批准"," approved") : tr(lang," 已退回补充"," returned for more information")));
+    } catch {
+      onToast(tr(lang,"审核未完成，请刷新后核对申请状态。","Review failed. Refresh the queue to check the request."));
+      onRefresh();
+    } finally { setSaving(false); }
+  }
+  return <div className="workspace-view">
+    <div className="view-intro"><div><span className="section-kicker">ACCESS CONTROL</span>
+      <h1>{tr(lang,"账户审批","Account Approval")}</h1>
+      <p>{tr(lang,"请核验申请人身份。PSM 只能访问批准范围内分发给本人的机会。","Verify identities. PSMs can access only their own assignments in approved countries and industries.")}</p>
+    </div></div>
+    <section className="panel approval-panel">
+      <div className="panel-head"><h2>{tr(lang,"注册审核待办","Registration review queue")} · {queue.length}</h2>
+        <button onClick={onRefresh} disabled={refreshing || saving}>{tr(lang,"刷新","Refresh")}</button>
+      </div>
+      {!queue.length && <p>{tr(lang,"暂无待审批账号","No pending applications")}</p>}
+      {queue.map(user=>{
+        const admin = user.identityType === "huawei_admin";
+        const psm = user.identityType === "psm";
+        const scope = edits[user.id] ?? {countryScope:user.countryScope,industryScope:user.industryScope};
+        const role = admin ? tr(lang,"系统管理员","Administrator") : psm ? "PSM" :
+          user.identityType === "partner" ? tr(lang,"伙伴","Partner") : tr(lang,"内部员工","Internal employee");
+        return <article className="access-review" key={user.id}>
+          <h3>{user.name} · {role}</h3>
+          <p>{user.organization} · {user.email} · {baghdadDate(user.createdAt)}</p>
+          {psm && <ScopeFields value={scope} zh={lang==="zh"} change={value=>setEdits({...edits,[user.id]:value})}/>}
+          {admin && <label><input type="checkbox" checked={!!confirmed[user.id]} onChange={e=>setConfirmed({...confirmed,[user.id]:e.target.checked})}/>
+            {tr(lang," 确认授予全部数据访问权和账户审批权"," Confirm full data access and account approval privileges")}</label>}
+          <div className="fu-tabs">
+            <button disabled={saving} onClick={()=>decide(user,false)}>{tr(lang,"退回补充","Request information")}</button>
+            <button className="primary" disabled={saving || (psm && !validScope(scope)) || (admin && !confirmed[user.id])}
+              onClick={()=>decide(user,true)}>{tr(lang,"批准申请","Approve")}</button>
+          </div>
+        </article>;
+      })}
     </section>
   </div>;
 }
@@ -1407,7 +1447,7 @@ function DispatchView({ owners, admin, onImported, lang, queue, now, target, bac
   </div>;
 }
 
-function ExportModal({ items, preselected, lang, canInternal, close, onToast }: { items: Opportunity[]; preselected: boolean; lang: Lang; canInternal: boolean; close: () => void; onToast: (message: string) => void }) {
+export function ExportModal({ items, preselected, lang, canInternal, close, onToast }: { items: Opportunity[]; preselected: boolean; lang: Lang; canInternal: boolean; close: () => void; onToast: (message: string) => void }) {
   const [mode, setMode] = useState<"response-template" | "custom">("response-template");
   const [templateContext, setTemplateContext] = useState<ResponseTemplateContext>(() => defaultResponseTemplateContext());
   const [selectedResponseIds, setSelectedResponseIds] = useState(() => new Set(preselected ? items.map(item => item.id) : []));
@@ -1578,7 +1618,7 @@ function PartnerMailPreview({ items, lang }: { items: Opportunity[]; lang: Lang 
   </div>;
 }
 
-function ShareModal({ items, lang, canInternal, deliveryStatus, close, onConfigure, onSend }: {
+export function ShareModal({ items, lang, canInternal, deliveryStatus, close, onConfigure, onSend }: {
   items: Opportunity[];
   lang: Lang;
   canInternal: boolean;

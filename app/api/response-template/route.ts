@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const { profile } = await getCurrentAccountState();
   const headers = new Headers({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
-  if (profile?.status !== "approved" || !profile.identityType.startsWith("huawei_")) {
+  if (profile?.status !== "approved" || (!profile.identityType.startsWith("huawei_") && profile.identityType !== "psm")) {
     return new Response("Forbidden", { status: 403, headers });
   }
   const preview = typeof __PREVIEW_RESPONSE_XLSX__ === "string" ? __PREVIEW_RESPONSE_XLSX__ : "";

@@ -286,13 +286,15 @@ test("registration gate supports admin approval and partner-restricted lead view
   assert.doesNotMatch(actions, /ensureDirectLinkProfile/);
   assert.match(actions, /bootstrapAdmin = isConfiguredAdminEmail\(auth\.email\)/);
   assert.match(actions, /status: bootstrapAdmin \? "approved" : "pending"/);
-  assert.match(actions, /allowedIdentityTypes: IdentityType\[\] = \["partner", "huawei_cn", "huawei_local"\]/);
+  assert.match(actions, /allowedIdentityTypes: IdentityType\[\] = \["partner", "psm", "huawei_admin"\]/);
   assert.match(actions, /hasValidAdminLinkCookie\(auth\.email\)/);
   assert.match(adminLink, /HMAC/);
   assert.match(adminRoute, /httpOnly: true/);
   assert.match(adminRoute, /oai-authenticated-user-email/);
-  assert.match(worker, /\/cdn-cgi\/access\/logout/);
-  assert.match(worker, /mssd_admin_link=; Max-Age=0/);
+  const logout = await read("../worker/logout.ts");
+  assert.match(worker, /logoutResponse/);
+  assert.match(logout, /\/cdn-cgi\/access\/logout/);
+  assert.match(logout, /mssd_admin_link=; Max-Age=0/);
   assert.match(worker, /cf-access-jwt-assertion/);
   assert.match(worker, /RSASSA-PKCS1-v1_5/);
   assert.match(worker, /audience\.includes\(expectedAudience\)/);

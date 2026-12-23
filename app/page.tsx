@@ -2,11 +2,12 @@ import { internalPartnerDirectory } from "./internal-resources";
 import { getDb } from "../db";
 import { internalDispatchDirectory } from "./dispatch-directory";
 import { industryDispatchDirectory, partnerDirectory } from "./data";
+import { PsmConsole } from "./PsmConsole";
 import { OpsConsole } from "./OpsConsole";
 import { AccountGate } from "./AccountGate";
 import { PartnerPortal } from "./PartnerPortal";
 import { getNotificationConfiguration } from "./notifications";
-import { getCurrentAccountState, getLatestOpportunityRefreshAt, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPartnerShareableOpportunities, getPushJobs, getSourceScanRunCount, getSourceScanRuns } from "./actions";
+import { getPsmWorkspace, getCurrentAccountState, getLatestOpportunityRefreshAt, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPartnerShareableOpportunities, getPushJobs, getSourceScanRunCount, getSourceScanRuns } from "./actions";
 export const dynamic = "force-dynamic";
 
 function Unavailable() {
@@ -33,6 +34,12 @@ export default async function Home() {
   if (accountState.pendingUnavailable) missing.add("approvals");
   if (!accountState.profile || accountState.profile.status !== "approved") {
     return <AccountGate authUser={accountState.authUser} profile={accountState.profile}/>;
+  }
+
+  if (accountState.profile.identityType === "psm") {
+    const tasks = await safeDashboardLoad("psm", getPsmWorkspace, []);
+    if (missing.has("psm")) return <Unavailable/>;
+    return <PsmConsole profile={accountState.profile} initialTasks={tasks} initialNow={accountState.loadedAt} emailReady={getNotificationConfiguration().email}/>;
   }
 
   const [latestOpportunityRefreshAt, opportunityTracking] = await Promise.all([
