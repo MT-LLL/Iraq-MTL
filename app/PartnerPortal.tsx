@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccessRefresh } from "./useAccessRefresh";
 import { GuideLink } from "./GuideLink";
 import { useInterfaceLanguage } from "./InterfaceLanguage";
 import { LogoutButton } from "./LogoutButton";
@@ -36,9 +37,10 @@ export type PartnerOpportunityView = {
   };
 };
 
-type Profile = { name: string; organization: string };
+import type { AppProfile as Profile } from "./AccountGate";
 
 export function PartnerPortal({ profile, items, latestOpportunityRefreshAt }: { profile: Profile; items: PartnerOpportunityView[]; latestOpportunityRefreshAt: string | null }) {
+  useAccessRefresh(profile);
   const [lang, setLang] = useInterfaceLanguage();
   const [search, setSearch] = useState("");
   const [country, setCountry] = useState("all");
