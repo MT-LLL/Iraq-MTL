@@ -332,3 +332,49 @@
   min-width: 0;
   text-overflow: ellipsis;
 }
+
+/* The PSM queue has one main row per project, with the original records below. */
+.psm-content .fu-panel .psm-project {
+  grid-template-columns: minmax(0, 1fr) minmax(11rem, 18%) minmax(17rem, 25%);
+  padding-block: 16px;
+}
+.psm-project-link { color: #12455f; line-height: 1.4; }
+.psm-project-link strong { font-size: 1.03rem; font-weight: 700; }
+.psm-project-link:hover strong, .psm-mail-link:hover { text-decoration: underline; }
+.psm-content .psm-project-link small,
+.psm-content .psm-project-state small { display: block; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.psm-content .psm-project-link small, .psm-mail-link { color: #08665d; }
+.psm-project-state b {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: var(--text-label);
+  color: #325780;
+  background: #eaf1fb;
+}
+.psm-project-state b[data-status="pending"] { color: #81500f; background: #fff1ce; }
+.psm-project-state b[data-status="confirmed"] { color: #065e53; background: #def4ed; }
+.psm-project-state b:is([data-status="overdue"],[data-status="returned"]) { color: #a23c26; background: #ffebe5; }
+.psm-project-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.psm-project-actions button[aria-expanded="true"] { color: white; background: #115363; }
+.psm-records {
+  grid-column: 1/-1;
+  width: 100%;
+  background: #f4f8f8;
+  border-left: 3px solid #499d97;
+  padding-inline: 16px;
+  border-radius: 7px;
+}
+.psm-records .fu-task:first-child { border-top: none; }
+.psm-records .psm-batch { display: block; margin-bottom: 8px; color: #874720; font-weight: 650; }
+.psm-records summary { cursor: pointer; }
+.psm-records .fu-task p.fu-late { color: #a23c26; }
+@media (max-width: 1050px) {
+  .psm-content .fu-panel .psm-project { grid-template-columns: minmax(0,1fr) auto; gap: 10px; }
+  .psm-project-actions { grid-column: 1/-1; justify-content: flex-start; }
+}
+@media (max-width: 630px) {
+  .psm-content .fu-panel .psm-project { grid-template-columns: minmax(0,1fr); }
+  .psm-project-state { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .psm-records { padding-inline: 10px; }
+}

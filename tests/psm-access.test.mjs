@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { fixture } from "./local-runtime.mjs";
 
 const scope = { countryScope: ["Iraq"], industryScope: ["Electricity"] };
@@ -169,4 +171,81 @@ test("PSM email detail and feedback follow current scope and approved status", a
   await assert.rejects(a.submitPsmFeedback(note), /FORBIDDEN/);
   await assert.rejects(a.getPsmProjects(["power"]), /FORBIDDEN/);
   assert.equal((await template()).status, 403);
+});
+
+test("PSM rows keep original batch decisions and email links without exposing out-of-scope work", async (t) => {
+  const { actions, load, sql } = workspace(t);
+  const { psmProjectRows } = load("./app/follow-up");
+  sql.exec(`UPDATE lead_distributions SET opportunity_ids='["mine","emailed","mine"]' WHERE id='one';
+    UPDATE push_jobs SET opportunity_ids='["mine","emailed","wrong"]' WHERE id='msg';
+    INSERT INTO push_jobs(id,actor_id,audience,channel,recipient,opportunity_ids,status,created_at,metadata)
+    VALUES('second','admin','internal','email','staff@demo.invalid','["mine"]','sent',5432,'{}');`);
+  const rows = psmProjectRows(await actions.getPsmWorkspace());
+  assert.deepEqual(rows.map((r) => r.id).sort(), ["emailed", "mine"]);
+  const mine = rows.find((r) => r.id === "mine");
+  assert.equal(mine.emailPushId, "second");
+  assert.deepEqual(mine.tasks.map((task) => task.id).sort(), ["mail-msg", "mail-second", "mixed", "one"]);
+  const limited = mine.tasks.find((task) => task.partial);
+  assert.deepEqual(limited.opportunityIds, ["mine"]);
+  assert.equal(limited.requestNote, "");
+  const response = await actions.respondLeadDistribution({ id: "one", decision: "confirmed", note: "On it" });
+  assert.equal(response.ok, true);
+  const after = psmProjectRows(await actions.getPsmWorkspace());
+  assert.equal(after.length, 2);
+  for (const project of after) {
+    const batch = project.tasks.find((task) => task.id === "one");
+    assert.equal(batch.status, "confirmed");
+    assert.equal(batch.responseNote, "On it");
+  }
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='lead.confirmed'").get().n, 1);
+  assert.equal(sql.prepare("SELECT status FROM lead_distributions WHERE id='mixed'").get().status, "pending");
+});
+
+test("PSM pagination, filters and export use unique IDs, while the admin queue retains every task", (t) => {
+  const { load } = fixture(t);
+  const { DispatchQueue } = load("./app/FollowUpPanel");
+  const now = Date.parse("2026-02-01T12:00:00Z");
+  const task = (id, opportunityIds, status) => ({
+    id,
+    opportunityIds,
+    opportunityTitles: opportunityIds.map(() => "Same title"),
+    status,
+    requestedAt: new Date(now).toISOString(),
+    assigneeName: "User",
+    industryTags: [],
+    ...(status === "email" && { emailPushId: id }),
+  });
+  const tasks = [
+    task("batch", ["A", "B", "A", "C", "D", "E", "F"], "pending"),
+    task("repeat", ["B", "A"], "pending"),
+    task("other", ["A"], "confirmed"),
+    task("mail", ["A", "B"], "email"),
+  ];
+  const render = (byProject) =>
+    renderToStaticMarkup(
+      createElement(DispatchQueue, {
+        tasks,
+        lang: "en",
+        now,
+        target: "",
+        byProject,
+        onExport: () => {},
+        onShare: () => {},
+      }),
+    );
+  const html = render(true);
+  assert.equal(html.match(/class="psm-project"/g).length, 5);
+  assert.equal(html.match(/Share with partner/g).length, 5);
+  assert.equal(html.match(/id=A&amp;/g).length, 1);
+  assert.match(html, /id=A&amp;lang=en&amp;push=mail/);
+  assert.match(html, /Today · 6/);
+  assert.match(html, /Pending <b>6<\/b>/);
+  assert.match(html, /Accepted <b>1<\/b>/);
+  assert.match(html, /Email <b>2<\/b>/);
+  assert.match(html, /Export filtered projects · 6/);
+  assert.match(html, /1–5 \/ 6/);
+  const admin = render(false);
+  assert.equal(admin.match(/class="fu-task"/g).length, 4);
+  assert.match(admin, /4 tasks · 6 unique projects/);
+  assert.match(admin, /Today · 4/);
 });
