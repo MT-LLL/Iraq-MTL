@@ -130,6 +130,7 @@ export function PsmConsole({ profile, initialTasks, initialNow, emailReady }: Pr
           <PartnersView lang={lang} tracking={new Map()} />
         ) : (
           <DispatchQueue
+            byProject
             tasks={tasks}
             lang={lang}
             now={now}
