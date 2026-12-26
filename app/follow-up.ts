@@ -193,3 +193,40 @@ export function dispatchSummary(tasks: WeeklyTask[], until: Date, now: number) {
   }
   return { total, confirmed, returned, pending: total - confirmed - returned, overdue };
 }
+
+// The PSM inbox is paged by project. Keep the original tasks intact because
+// the server records one decision per assignment and one feedback link per email.
+export type PsmProjectRow = {
+  id: string;
+  title: string;
+  tasks: LeadDistributionView[];
+  primary: LeadDistributionView;
+  emailPushId?: string;
+};
+
+export function psmProjectRows(orderedTasks: LeadDistributionView[]) {
+  const projects = new Map<string, PsmProjectRow>();
+  for (const task of orderedTasks) {
+    const seen = new Set<string>();
+    task.opportunityIds.forEach((id, index) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      const project = projects.get(id);
+      if (!project) {
+        projects.set(id, {
+          id,
+          title: task.opportunityTitles[index] || id,
+          primary: task,
+          tasks: [task],
+          emailPushId: task.emailPushId,
+        });
+        return;
+      }
+      project.tasks.push(task);
+      // Urgent tasks sort first. A later email must not hide a queue decision.
+      if (project.primary.emailPushId && !task.emailPushId) project.primary = task;
+      if (!project.emailPushId && task.emailPushId) project.emailPushId = task.emailPushId;
+    });
+  }
+  return [...projects.values()];
+}

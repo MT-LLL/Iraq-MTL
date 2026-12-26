@@ -10,6 +10,8 @@ import {
   dueTime,
   funnel,
   overdue,
+  psmProjectRows,
+  type PsmProjectRow,
   recipientFilterKey,
   recipientOptions,
   stageRows,
@@ -311,17 +313,123 @@ export function FollowUpPanel({
 type Decision = "confirmed" | "returned";
 export type Respond = (task: LeadDistributionView, decision: Decision, note: string) => Promise<void>;
 
+function OpenDetailIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      className="inline-block align-middle"
+    >
+      <path d="M3 13 13 3 M4 3h9v9" />
+    </svg>
+  );
+}
+
+function detailLink(id: string, zh: boolean, push?: string) {
+  return "/opportunity-detail?" + new URLSearchParams({ id, lang: zh ? "zh" : "en", ...(push && { push }) });
+}
+
+function taskTime(stamp: number, zh: boolean) {
+  return new Date(stamp).toLocaleString(zh ? "zh-CN" : "en-GB", {
+    timeZone: "Asia/Baghdad",
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+}
+
+function taskStatus(task: LeadDistributionView, now: number, zh: boolean) {
+  if (task.emailPushId) return zh ? "邮件" : "Email";
+  if (task.status === "confirmed") return zh ? "已接收" : "Accepted";
+  if (task.status === "returned") return zh ? "已退回" : "Returned";
+  if (overdue(task, now)) return zh ? "已超时" : "Overdue";
+  return zh ? "待确认" : "Pending";
+}
+
+function ProjectRow({
+  project,
+  zh,
+  now,
+  onShare,
+  respond,
+  expanded,
+  toggle,
+}: {
+  project: PsmProjectRow;
+  zh: boolean;
+  now: number;
+  onShare?: (id: string) => void;
+  respond: Respond;
+  expanded: boolean;
+  toggle: () => void;
+}) {
+  const { id, title, primary, emailPushId, tasks } = project;
+  const pending = tasks.some((task) => task.status === "pending" && !task.partial);
+  const due = primary.status === "pending" ? dueTime(primary) : null;
+  const state = overdue(primary, now) ? "overdue" : primary.status;
+  return (
+    <article className="psm-project">
+      <a className="psm-project-link" href={detailLink(id, zh, emailPushId)} target="_blank" rel="noreferrer">
+        <strong>
+          {title} <OpenDetailIcon />
+        </strong>
+        <small>
+          {id} ·{" "}
+          {emailPushId ? (zh ? "查看详情并反馈" : "Details and feedback") : zh ? "查看详情" : "View details"}
+        </small>
+      </a>
+      <div className="psm-project-state">
+        <b data-status={state}>{taskStatus(primary, now, zh)}</b>
+        <small>
+          {due !== null
+            ? (zh ? "截止 " : "Due ") + taskTime(due, zh)
+            : (zh ? "分发 " : "Sent ") + taskTime(Date.parse(primary.requestedAt), zh)}
+        </small>
+      </div>
+      <div className="psm-project-actions">
+        <button className={pending ? "fu-next" : ""} aria-expanded={expanded} onClick={toggle}>
+          {expanded
+            ? zh
+              ? "收起记录"
+              : "Hide records"
+            : pending
+              ? zh
+                ? "处理分发"
+                : "Review"
+              : zh
+                ? "查看记录"
+                : "Records"}
+          {" · "}
+          {tasks.length} {expanded ? "▴" : "▾"}
+        </button>
+        {onShare && <button onClick={() => onShare(id)}>{zh ? "发给伙伴" : "Share with partner"}</button>}
+      </div>
+      {expanded && (
+        <div className="psm-records">
+          {tasks.map((task) => (
+            <Task key={task.id} task={task} projectId={id} zh={zh} now={now} respond={respond} />
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
 function Task({
   task,
   zh,
   now,
-  onShare,
+  projectId,
   respond,
 }: {
   task: LeadDistributionView;
   zh: boolean;
   now: number;
-  onShare?: (id:string) => void;
+  projectId?: string;
   respond: Respond;
 }) {
   const [decision, setDecision] = useState<Decision | null>(null);
@@ -329,28 +437,30 @@ function Task({
   const [saving, setSaving] = useState(false);
   const late = overdue(task, now);
   const by = dueTime(task);
-  const time = (stamp: number) =>
-    new Date(stamp).toLocaleString(zh ? "zh-CN" : "en-GB", {
-      timeZone: "Asia/Baghdad",
-      dateStyle: "short",
-      timeStyle: "short",
-    });
-  const status = task.emailPushId ? (zh ? "邮件 · 查看并反馈" : "Email · Give feedback") :
-    task.status === "confirmed"
-      ? zh
-        ? "已接收"
-        : "Accepted"
-      : task.status === "returned"
-        ? zh
-          ? "已退回"
-          : "Returned"
-        : late
-          ? zh
-            ? "已超时"
-            : "Overdue"
-          : zh
-            ? "待确认"
-            : "Pending";
+  const time = (stamp: number) => taskTime(stamp, zh);
+  const status = taskStatus(task, now, zh);
+  const batch = new Map<string, string>();
+  task.opportunityIds.forEach((id, index) => {
+    if (!batch.has(id)) batch.set(id, task.opportunityTitles[index] || id);
+  });
+  const grouped = projectId && !task.emailPushId && batch.size > 1 && !task.partial;
+  const links =
+    (!projectId || grouped) &&
+    [...batch].map(
+      ([id, title]) =>
+        id !== projectId && (
+          <div className="dispatch-link" key={id}>
+            <a href={detailLink(id, zh, task.emailPushId)} target="_blank" rel="noreferrer">
+              <strong>
+                {title} <OpenDetailIcon />
+              </strong>
+              <small>
+                {id} · {zh ? "查看详情" : "View details"}
+              </small>
+            </a>
+          </div>
+        ),
+    );
   const reason =
     decision === "returned"
       ? zh
@@ -362,16 +472,35 @@ function Task({
   return (
     <article className="fu-task">
       <div>
-        {task.opportunityIds.map((id,index) => (
-          <div className="dispatch-link" key={id}>
-            <a href={"/opportunity-detail?" + new URLSearchParams({id,lang:zh ? "zh":"en",...(task.emailPushId && {push:task.emailPushId})})} target="_blank" rel="noreferrer">
-              <strong>{task.opportunityTitles[index] || id} ↗</strong>
-              <small>{id} · {zh ? "查看详情" : "View details"}</small>
-            </a>
-            {onShare && <button onClick={()=>onShare(id)}>{zh ? "发给伙伴" : "Share with partner"}</button>}
-          </div>
-        ))}
-        {task.partial && <p className="fu-late">{zh ? "仅显示授权项目，请联系管理员拆分任务后再确认。" : "Only authorized items shown. Ask an admin to split this task before responding."}</p>}
+        {projectId && task.emailPushId && (
+          <a
+            className="psm-mail-link"
+            href={detailLink(projectId, zh, task.emailPushId)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {zh ? "查看这封邮件的项目并反馈" : "Give feedback on this email"} <OpenDetailIcon />
+          </a>
+        )}
+        {grouped ? (
+          <details className="psm-batch" open={decision !== null}>
+            <summary>
+              {zh
+                ? `本批共 ${batch.size} 个机会点 · 查看同批其他项目`
+                : `${batch.size} projects in batch · View other projects`}
+            </summary>
+            {links}
+          </details>
+        ) : (
+          !projectId && links
+        )}
+        {task.partial && (
+          <p className="fu-late">
+            {zh
+              ? "仅显示授权项目，请联系管理员拆分任务后再确认。"
+              : "Only authorized items shown. Ask an admin to split this task before responding."}
+          </p>
+        )}
         {task.industryTags.length > 0 && <p>{task.industryTags.join(" / ")}</p>}
         <p>
           {task.assigneeName} · {task.assigneeRole} · {time(Date.parse(task.requestedAt))}
@@ -392,9 +521,11 @@ function Task({
         {task.respondedAt ? <p>{time(Date.parse(task.respondedAt))}</p> : null}
         {!task.partial && task.status === "pending" && !decision && (
           <div className="fu-tabs">
-            <button onClick={() => setDecision("returned")}>{zh ? "退回" : "Return"}</button>
+            <button onClick={() => setDecision("returned")}>
+              {grouped ? (zh ? "退回整批" : "Return batch") : zh ? "退回" : "Return"}
+            </button>
             <button className="fu-next" onClick={() => setDecision("confirmed")}>
-              {zh ? "确认接收" : "Accept"}
+              {grouped ? (zh ? "接收整批" : "Accept batch") : zh ? "确认接收" : "Accept"}
             </button>
           </div>
         )}
@@ -413,6 +544,13 @@ function Task({
           }}
         >
           <label>
+            {grouped && (
+              <strong className="psm-batch">
+                {zh
+                  ? `本次提交将处理整批 ${batch.size} 个机会点，提交后无法更改。`
+                  : `This decision is final for all ${batch.size} projects.`}
+              </strong>
+            )}
             {reason}
             <textarea
               maxLength={500}
@@ -454,6 +592,7 @@ function Task({
 
 export function DispatchQueue({
   tasks,
+  byProject = false,
   lang,
   now,
   onShare,
@@ -465,35 +604,37 @@ export function DispatchQueue({
   clear,
 }: {
   tasks: LeadDistributionView[];
+  byProject?: boolean;
   lang: Lang;
   now: number;
-  onShare?: (id:string) => void;
+  onShare?: (id: string) => void;
   respond: Respond;
   target: string;
-  onExport?: (ids:string[]) => void;
+  onExport?: (ids: string[]) => void;
   busy?: boolean;
   back?: () => void;
   clear: () => void;
 }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [filter, setFilter] = useState("all");
   const [owner, setOwner] = useState("");
   const [offset, setOffset] = useState(0);
   const zh = lang === "zh";
-  const [dates,setDates] = useState(allDates);
+  const [dates, setDates] = useState(allDates);
   const today = baghdadDate(now);
-  const range = addedRange(dates,today);
-  const assigned = target ? tasks.filter(t => t.opportunityIds.includes(target)) : tasks;
-  const day = (task:LeadDistributionView) => baghdadDate(Date.parse(task.requestedAt));
+  const range = addedRange(dates, today);
+  const assigned = target ? tasks.filter((t) => t.opportunityIds.includes(target)) : tasks;
+  const day = (task: LeadDistributionView) => baghdadDate(Date.parse(task.requestedAt));
   const owners = recipientOptions(assigned);
   const selectedOwner = owners.has(owner) ? owner : "";
-  const scoped = selectedOwner ? assigned.filter(t => recipientFilterKey(t) === selectedOwner) : assigned;
-  const pool = scoped.filter(task => matchesAddedDate(day(task),range));
+  const scoped = selectedOwner ? assigned.filter((t) => recipientFilterKey(t) === selectedOwner) : assigned;
+  const pool = scoped.filter((task) => matchesAddedDate(day(task), range));
   const options = [
     ["all", zh ? "全部" : "All"],
     ["overdue", zh ? "超时" : "Overdue"],
     ["pending", zh ? "待确认" : "Pending"],
     ["confirmed", zh ? "已接收" : "Accepted"],
-    ...(tasks.some(task=>task.emailPushId) ? [["email",zh ? "邮件" : "Email"]] : []),
+    ...(tasks.some((task) => task.emailPushId) ? [["email", zh ? "邮件" : "Email"]] : []),
     ["returned", zh ? "已退回" : "Returned"],
   ];
   const matches = (t: LeadDistributionView, key: string) =>
@@ -508,8 +649,18 @@ export function DispatchQueue({
           ? (dueTime(a) ?? Infinity) - (dueTime(b) ?? Infinity)
           : b.requestedAt.localeCompare(a.requestedAt)),
     );
-  const ids = [...new Set(rows.flatMap(row=>row.opportunityIds))];
-  const start = pageStart(offset, rows.length);
+  const count = (items: LeadDistributionView[]) =>
+    byProject ? new Set(items.flatMap((task) => task.opportunityIds)).size : items.length;
+  const projects = byProject ? psmProjectRows(rows) : null;
+  const ids = projects
+    ? projects.map((project) => project.id)
+    : [...new Set(rows.flatMap((row) => row.opportunityIds))];
+  const total = projects ? projects.length : rows.length;
+  const start = pageStart(offset, total);
+  function move(next: number) {
+    setOffset(next);
+    setExpanded(null);
+  }
   return (
     <section id="task-queue" className="panel fu-panel">
       <header>
@@ -517,27 +668,40 @@ export function DispatchQueue({
           <span className="section-kicker">CONFIRMATION QUEUE</span>
           <h2>{zh ? "确认队列" : "Confirmation queue"}</h2>
         </div>
-        {onExport && <button className="fu-next" disabled={busy || !ids.length} onClick={()=>onExport(ids)}>
-          {zh ? "导出筛选结果" : "Export filtered projects"} · {ids.length}
-        </button>}
-        {back && <select
-          aria-label={zh ? "责任人" : "Assignee"}
-          value={selectedOwner}
-          onChange={(e) => {
-            setOwner(e.target.value);
-            setOffset(0);
-          }}
-        >
-          <option value="">{zh ? "全部责任人" : "All assignees"}</option>
-          {[...owners].map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>}
+        {onExport && (
+          <button className="fu-next" disabled={busy || !ids.length} onClick={() => onExport(ids)}>
+            {zh ? "导出筛选结果" : "Export filtered projects"} · {ids.length}
+          </button>
+        )}
+        {back && (
+          <select
+            aria-label={zh ? "责任人" : "Assignee"}
+            value={selectedOwner}
+            onChange={(e) => {
+              setOwner(e.target.value);
+              move(0);
+            }}
+          >
+            <option value="">{zh ? "全部责任人" : "All assignees"}</option>
+            {[...owners].map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
       </header>
-      <RadarDateFilter dispatch lang={lang} today={today} count={scoped.filter(t=>day(t)===today).length}
-        value={dates} onChange={next=>{setDates(next);setOffset(0)}}/>
+      <RadarDateFilter
+        dispatch
+        lang={lang}
+        today={today}
+        count={count(scoped.filter((t) => day(t) === today))}
+        value={dates}
+        onChange={(next) => {
+          setDates(next);
+          move(0);
+        }}
+      />
       {back && <button onClick={back}>← {zh ? "返回经营总览" : "Back to follow-up"}</button>}
       {target && (
         <button onClick={clear}>
@@ -551,23 +715,63 @@ export function DispatchQueue({
             aria-pressed={filter === key}
             onClick={() => {
               setFilter(key);
-              setOffset(0);
+              move(0);
             }}
           >
-            {label} <b>{pool.filter((t) => matches(t, key)).length}</b>
+            {label} <b>{count(pool.filter((t) => matches(t, key)))}</b>
           </button>
         ))}
       </div>
-      <p>
-        <b>{zh ? `共 ${rows.length} 条任务 · ${ids.length} 个机会点` : `${rows.length} tasks · ${ids.length} unique projects`}</b>
-        {zh ? "　点击项目名称查看详情。接收或退回适用于整条任务，提交后无法更改。"
-          : " · Open a project for details. Accepting or returning applies to the entire task and is final."}
-      </p>
-      {rows.slice(start, start + 5).map((task) => (
-        <Task key={task.id} task={task} onShare={onShare} zh={zh} now={now} respond={respond} />
-      ))}
-      {!rows.length && <p>{zh ? "暂无匹配的任务" : "No matching tasks"}</p>}
-      <Pager total={rows.length} offset={start} move={setOffset} zh={zh} />
+      {projects ? (
+        <>
+          <p>
+            <b>{zh ? `共 ${total} 个机会点` : `${total} unique projects`}</b>
+            {zh
+              ? "　展开记录查看分发和邮件。接收或退回按原分发批次生效。"
+              : " · Expand a row to review assignments and emails. Decisions apply to the original batch."}
+          </p>
+          {projects.slice(start, start + 5).map((project) => (
+            <ProjectRow
+              key={project.id}
+              project={project}
+              zh={zh}
+              now={now}
+              onShare={onShare}
+              respond={respond}
+              expanded={expanded === project.id}
+              toggle={() => setExpanded(expanded === project.id ? null : project.id)}
+            />
+          ))}
+        </>
+      ) : (
+        <>
+          <p>
+            <b>
+              {zh
+                ? `共 ${rows.length} 条任务 · ${ids.length} 个机会点`
+                : `${rows.length} tasks · ${ids.length} unique projects`}
+            </b>
+            {zh
+              ? "　点击项目名称查看详情。接收或退回适用于整条任务，提交后无法更改。"
+              : " · Open a project for details. Accepting or returning applies to the entire task and is final."}
+          </p>
+          {rows.slice(start, start + 5).map((task) => (
+            <Task key={task.id} task={task} zh={zh} now={now} respond={respond} />
+          ))}
+        </>
+      )}
+      {!total && (
+        <p>
+          {byProject
+            ? zh
+              ? "暂无匹配的机会点"
+              : "No matching projects"
+            : zh
+              ? "暂无匹配的任务"
+              : "No matching tasks"}
+        </p>
+      )}
+      <Pager total={total} offset={start} move={move} zh={zh} />
     </section>
   );
 }
