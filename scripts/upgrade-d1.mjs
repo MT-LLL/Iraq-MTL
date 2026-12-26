@@ -15,7 +15,7 @@ export function schemaProbe() {
   try {
     for (const file of migrations) db.exec(read(file));
     const tables = db
-      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+      .prepare("SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%'")
       .all();
     return tables
       .map(({ name }) => {
@@ -48,7 +48,7 @@ export function upgrade(execute) {
         if (!match) throw new Error("Unexpected upgrade in " + name);
         if (!existing.has(match[1])) pending.push(statement + ";");
       }
-    } else if (/^(000[569]|001[01])_/.test(name)) {
+    } else if (/^(000[569]|001[012])_/.test(name)) {
       pending.push(read(name));
     }
   }
@@ -62,7 +62,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   upgrade((command) => {
     const raw = execFileSync(
       resolve("node_modules/.bin/wrangler"),
-      ["d1", "execute", "mssd_mtl_prod", target, "--json", "--command", command],
+      ["d1", "execute", "mssd_mtl_prod", target, "--json", `--command=${command}`],
       { encoding: "utf8" },
     );
     const output = JSON.parse(raw);

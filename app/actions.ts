@@ -22,7 +22,7 @@ import { env } from "cloudflare:workers";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { getDb } from "../db";
-import { auditLogs, leadDistributions, opportunities as storedOpportunities, opportunityTracking, pushJobs, savedViews, sourceScanRuns, users, weeklyReports } from "../db/schema";
+import { auditLogs, leadDistributions, leadProjectItems, opportunities as storedOpportunities, opportunityTracking, pushJobs, savedViews, sourceScanRuns, users, weeklyReports } from "../db/schema";
 import { huaweiOfficialSolutionCatalog, industryDispatchDirectory, type Country, type Opportunity, type Priority } from "./data";
 import { analyzeOpportunitySolutions } from "./ai-solution-matching";
 import { activeCatalog, allAvailableOpportunities, parseJson, partnerSelection, toClientOpportunity } from "./catalog";
@@ -63,6 +63,7 @@ type StoredUser = typeof users.$inferSelect;
 export type LeadDistributionView = {
   emailPushId?: string;
   partial?: boolean;
+  superseded?: boolean;
   id: string;
   opportunityIds: string[];
   opportunityTitles: string[];
@@ -998,7 +999,13 @@ export async function createLeadDistribution(input: {
   const contacts = dispatchContacts(manual ? input.contacts! : selectedOwners.map(directoryContact), assigneeIds);
   const now = new Date();
   const requestNote = input.note?.trim() || "请确认该线索的方案匹配、参与空间、客户入口和下一步Owner。";
-  const rows = selectedOwners.map(owner => {
+  // One assignment per mailbox, including a PSM covering multiple industry slots.
+  const uniqueOwners = new Map<string, (typeof selectedOwners)[number]>();
+  for (const owner of selectedOwners) {
+    const email = contacts.get(owner.id)!.email;
+    if (!uniqueOwners.has(email)) uniqueOwners.set(email, owner);
+  }
+  const rows = [...uniqueOwners.values()].map(owner => {
     const contact = contacts.get(owner.id)!;
     return {
       id: crypto.randomUUID(), actorId: profile.id,
@@ -1026,7 +1033,9 @@ export async function createLeadDistribution(input: {
         JSON.stringify({ count: rows.length, opportunityIds, industryTags, assigneeIds }), now.getTime()),
   ]);
   const titles = new Map(catalog.map(item => [item.id, item.titleEn || item.title]));
-  return { ok: true as const, distributions: rows.map(row => toDistributionView(row, titles, profile.id, profile.name)) };
+  const distributions = rows.flatMap(row => opportunityIds.map(id =>
+    toDistributionView({ ...row, opportunityIds: JSON.stringify([id]) }, titles, profile.id, profile.name)));
+  return { ok: true as const, distributions };
 }
 
 export type CollaborationActivityView = {
@@ -1097,18 +1106,22 @@ export async function getPsmWorkspace(): Promise<LeadDistributionView[]> {
   const { profile, db } = await currentIdentity();
   if (!profile) throw new Error("FORBIDDEN");
   const { email, titles } = await psmAccess(env.DB,profile);
-  const deliveries = await db.select().from(leadDistributions)
-    .where(sql`lower(trim(${leadDistributions.assigneeEmail}))=${email}`).orderBy(desc(leadDistributions.requestedAt));
+  const deliveries = await db.select().from(leadProjectItems)
+    .where(sql`lower(trim(${leadProjectItems.assigneeEmail}))=${email}`)
+    .orderBy(desc(leadProjectItems.requestedAt),desc(leadProjectItems.id));
   const tasks: LeadDistributionView[] = [];
-  for (const delivery of deliveries) {
-    const ids = parseJson<string[]>(delivery.opportunityIds, []);
-    const visible = ids.filter(id => titles.has(id));
-    if (!visible.length) continue;
-    const partial = visible.length !== ids.length;
-    const row = toDistributionView({...delivery, opportunityIds:JSON.stringify(visible)}, titles, profile.id);
-    // A mixed task has a single decision and free-text notes covering every
-    // entry. Allow reading the in-scope projects but not the shared notes.
-    tasks.push(partial ? {...row, requestNote:"", responseNote:"", industryTags:[], partial:true} : row);
+  const mixed = new Set(deliveries.filter(item => !titles.has(item.projectId)).map(item => item.id));
+  for (const item of deliveries) {
+    if (!titles.has(item.projectId)) continue;
+    const row = toDistributionView(item, titles, profile.id);
+    // Hide batch-level free text for a mixed scope. A per-project decision and
+    // its own note remain visible, without exposing other projects in the batch.
+    tasks.push({
+      ...row, superseded: !item.current,
+      ...(mixed.has(item.id) && {
+        partial: true, requestNote:"", responseNote:item.individual ? row.responseNote : "", industryTags:[],
+      }),
+    });
   }
   const mail = await db.select({id:pushJobs.id, ids:pushJobs.opportunityIds, at:pushJobs.createdAt})
     .from(pushJobs).where(sql`${pushJobs.audience}='internal' AND ${pushJobs.channel}='email'
@@ -1143,13 +1156,13 @@ export async function getLeadDistributions(catalogOverride?: Opportunity[]) {
   // The dashboard already loads the D1 opportunity catalog for its radar. Reuse
   // that server-side result rather than scanning and parsing every opportunity again.
   const [rows, catalog] = await Promise.all([
-    db.select().from(leadDistributions).orderBy(desc(leadDistributions.requestedAt)),
+    db.select().from(leadProjectItems).orderBy(desc(leadProjectItems.requestedAt),desc(leadProjectItems.id)),
     catalogOverride ? Promise.resolve(catalogOverride) : db.select({
       id: storedOpportunities.id, title: storedOpportunities.title, titleEn: storedOpportunities.titleEn,
     }).from(storedOpportunities),
   ]);
   const titles = new Map(catalog.map(item => [item.id, item.titleEn || item.title]));
-  return rows.map(row => toDistributionView(row, titles, profile.id, profile.name));
+  return rows.map(row => ({ ...toDistributionView(row, titles, profile.id, profile.name), superseded: !row.current }));
 }
 
 // Legacy manual and scheduled rows were projections, not collector results.
@@ -1180,37 +1193,60 @@ export async function getLatestOpportunityRefreshAt(): Promise<string | null> {
   return latest?.finishedAt?.toISOString() ?? null;
 }
 
-export async function respondLeadDistribution(input: { id: string; decision: "confirmed" | "returned"; note?: string }) {
+export async function respondLeadDistribution(input: {
+  id: string;
+  opportunityId?: string;
+  decision: "confirmed" | "returned";
+  note?: string;
+}) {
   const { profile, db } = await currentIdentity();
-  if (!profile || profile.status !== "approved" || (!profile.identityType.startsWith("huawei_") && profile.identityType !== "psm")) throw new Error("FORBIDDEN");
+  if (!profile || profile.status !== "approved" || (!profile.identityType.startsWith("huawei_") && profile.identityType !== "psm"))
+    throw new Error("FORBIDDEN");
   const status = input.decision;
   const note = input.note?.trim() ?? "";
-  if (!["confirmed","returned"].includes(status) || note.length > 500 || (status === "returned" && !note))
+  if (!["confirmed", "returned"].includes(status) || note.length > 500 || (status === "returned" && !note))
     throw new Error("INVALID_FEEDBACK");
   const [row] = await db.select().from(leadDistributions).where(eq(leadDistributions.id, input.id)).limit(1);
   if (!row) throw new Error("NOT_FOUND");
-  if (profile.identityType === "psm") {
-    const {email,titles} = await psmAccess(env.DB,profile);
-    const ids = parseJson<string[]>(row.opportunityIds, []);
-    if (row.assigneeEmail.trim().toLowerCase() !== email || !ids.length || !ids.every(id=>titles.has(id)))
-      throw new Error("FORBIDDEN");
-  }
-  if (row.status !== "pending") return { ok: false as const, code: "ALREADY_RESPONDED" };
+  const ids = [...new Set(parseJson<string[]>(row.opportunityIds, []))];
+  // Older clients can only omit the project for an unambiguous single-item assignment.
+  const projectId = input.opportunityId ?? (ids.length === 1 ? ids[0] : undefined);
+  const access = profile.identityType === "psm" ? await psmAccess(env.DB, profile) : null;
+  if (access && (row.assigneeEmail.trim().toLowerCase() !== access.email || !projectId || !access.titles.has(projectId)))
+    throw new Error("FORBIDDEN");
+  if (!projectId || !ids.includes(projectId)) throw new Error("INVALID_PROJECT");
+  const partial = access && ids.some(id => !access.titles.has(id));
+  const [project] = await db.select({
+    title: storedOpportunities.title, titleEn: storedOpportunities.titleEn,
+  }).from(storedOpportunities).where(eq(storedOpportunities.id, projectId));
   const now = new Date();
-  const titles = await db.select({id: storedOpportunities.id, title: storedOpportunities.title, titleEn: storedOpportunities.titleEn})
-    .from(storedOpportunities).where(sql`${storedOpportunities.id} IN (SELECT value FROM json_each(${row.opportunityIds}))`);
-  // Both statements share the pending guard in one D1 transaction. Concurrent decisions
-  // can neither overwrite the first response nor create a second audit event.
+  const eventId = crypto.randomUUID();
+  // Guard the live item (including re-dispatch) inside the transaction. The event
+  // authorizes just one response, so siblings can be answered concurrently.
   const [, result] = await env.DB.batch([
     env.DB.prepare(`INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata,created_at)
-      SELECT ?, ?, ?, 'lead_distribution', id, ?, ? FROM lead_distributions WHERE id=? AND status='pending'`)
-      .bind(crypto.randomUUID(), profile.id, `lead.${status}`, JSON.stringify({assigneeId: row.assigneeId, opportunityIds: JSON.parse(row.opportunityIds)}), now.getTime(), row.id),
-    env.DB.prepare("UPDATE lead_distributions SET status=?, response_note=?, responded_at=? WHERE id=? AND status='pending'")
-      .bind(status, note, now.getTime(), row.id),
+      SELECT ?, ?, ?, 'lead_distribution', id, ?, ? FROM lead_project_items
+      WHERE id=? AND project_id=? AND assignee_email=? AND is_current=1 AND status='pending'`)
+      .bind(eventId, profile.id, `lead.${status}`,
+        JSON.stringify({ assigneeId: row.assigneeId, opportunityIds: [projectId] }), now.getTime(),
+        row.id, projectId, row.assigneeEmail),
+    env.DB.prepare(`INSERT INTO lead_project_responses(distribution_id,opportunity_id,status,response_note,responded_at)
+      SELECT entity_id,?,?,?,created_at FROM audit_logs WHERE id=?`).bind(projectId,status,note,eventId),
+    // Keep single-item legacy readers compatible. Never apply a project decision to its siblings.
+    ...(ids.length === 1 ? [env.DB.prepare(`UPDATE lead_distributions SET status=?,response_note=?,responded_at=?
+      WHERE id=(SELECT entity_id FROM audit_logs WHERE id=?)`).bind(status,note,now.getTime(),eventId)] : []),
   ]);
   if (!result.meta.changes) return { ok: false as const, code: "ALREADY_RESPONDED" };
-  return { ok: true as const, distribution: toDistributionView({ ...row, status, responseNote: note, respondedAt: now },
-    new Map(titles.map(item => [item.id, item.titleEn || item.title])), profile.id) };
+  const distribution = toDistributionView({
+    ...row, opportunityIds: JSON.stringify([projectId]), status, responseNote: note, respondedAt: now,
+  }, new Map([[projectId, project?.titleEn || project?.title || projectId]]), profile.id);
+  return {
+    ok: true as const,
+    distribution: {
+      ...distribution, superseded: false,
+      ...(partial && { requestNote: "", industryTags: [], partial: true }),
+    },
+  };
 }
 
 // Confirm an existing right to publish the partner brief. This never sends a message.
@@ -1278,7 +1314,7 @@ export async function recordPush(input: {
   if (profile.identityType === "psm") {
     const access = await psmAccess(env.DB,profile);
     if (!external || input.channel !== "email" || input.partners?.length ||
-        !input.opportunityIds.every(id=>access.titles.has(id))) throw new Error("FORBIDDEN");
+        input.opportunityIds.length !== 1 || !access.titles.has(input.opportunityIds[0])) throw new Error("FORBIDDEN");
   }
   const requestedPartnerIds = new Set(input.partners?.map(partner => partner.id) ?? []);
   const directory = external && requestedPartnerIds.size ? await internalPartnerDirectory(db) : [];

@@ -8,6 +8,7 @@ import {
   recordPush,
   type LeadDistributionView,
 } from "./actions";
+import { replaceDecision } from "./follow-up";
 import { DispatchQueue, type Respond } from "./FollowUpPanel";
 import { PartnersView, ExportModal, ShareModal } from "./OpsConsole";
 import { useAccessRefresh } from "./useAccessRefresh";
@@ -71,14 +72,14 @@ export function PsmConsole({ profile, initialTasks, initialNow, emailReady }: Pr
 
   const respond: Respond = async (task, decision, note) => {
     try {
-      const result = await respondLeadDistribution({ id: task.id, decision, note });
+      const result = await respondLeadDistribution({ id: task.id, opportunityId: task.opportunityIds[0], decision, note });
       request.current++;
       if (result.ok) {
-        setTasks((prev) => prev.map((row) => (row.id === task.id ? result.distribution : row)));
-        setToast(zh ? "反馈已提交" : "Response saved");
+        setTasks((prev) => replaceDecision(prev, result.distribution));
+        setToast(zh ? "当前机会点已更新" : "Project updated");
       } else {
         setTasks(await getPsmWorkspace());
-        setToast(zh ? "任务已有反馈，已刷新" : "Already answered. Queue refreshed.");
+        setToast(zh ? "分发记录已变更，已刷新" : "Assignment changed. Queue refreshed.");
       }
     } catch {
       setToast(zh ? "提交未完成，请刷新确认。" : "Could not submit. Refresh to check.");

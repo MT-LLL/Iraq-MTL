@@ -75,6 +75,7 @@ function workspace(t) {
   assign.run("one", '["mine"]', "Staff@demo.invalid");
   assign.run("two", '["other"]', "second@demo.invalid");
   assign.run("mixed", '["mine","foreign","wrong"]', "staff@demo.invalid");
+  sql.exec("UPDATE lead_distributions SET requested_at=1200 WHERE id='mixed'");
   const job =
     sql.prepare(`INSERT INTO push_jobs(id,actor_id,audience,channel,recipient,opportunity_ids,status,created_at,metadata)
     VALUES(?,'admin',?,'email',?,?,?,1234,'{"acknowledgedAt":"2026-01-01T00:00:00Z"}')`);
@@ -100,9 +101,15 @@ test("PSM queue, detail, export and response require recipient, country and indu
   for (const id of ["other", "foreign", "wrong"]) {
     await assert.rejects(a.getInternalOpportunityDetail(id), /FORBIDDEN/);
     await assert.rejects(a.getPsmProjects(["mine", id]), /FORBIDDEN/);
-    await assert.rejects(a.recordPush({ audience: "partner", channel: "email", opportunityIds: [id] }), /FORBIDDEN/);
+    await assert.rejects(
+      a.recordPush({ audience: "partner", channel: "email", opportunityIds: [id] }),
+      /FORBIDDEN/,
+    );
   }
-  await assert.rejects(a.recordPush({ audience: "internal", channel: "email", opportunityIds: ["mine"] }), /FORBIDDEN/);
+  await assert.rejects(
+    a.recordPush({ audience: "internal", channel: "email", opportunityIds: ["mine"] }),
+    /FORBIDDEN/,
+  );
   for (const id of ["mixed", "two"])
     await assert.rejects(a.respondLeadDistribution({ id, decision: "confirmed" }), /FORBIDDEN/);
   assert.equal((await a.respondLeadDistribution({ id: "one", decision: "confirmed" })).ok, true);
@@ -173,7 +180,7 @@ test("PSM email detail and feedback follow current scope and approved status", a
   assert.equal((await template()).status, 403);
 });
 
-test("PSM rows keep original batch decisions and email links without exposing out-of-scope work", async (t) => {
+test("PSM decisions and audit entries cover only the selected project, retaining email feedback links", async (t) => {
   const { actions, load, sql } = workspace(t);
   const { psmProjectRows } = load("./app/follow-up");
   sql.exec(`UPDATE lead_distributions SET opportunity_ids='["mine","emailed","mine"]' WHERE id='one';
@@ -188,17 +195,148 @@ test("PSM rows keep original batch decisions and email links without exposing ou
   const limited = mine.tasks.find((task) => task.partial);
   assert.deepEqual(limited.opportunityIds, ["mine"]);
   assert.equal(limited.requestNote, "");
-  const response = await actions.respondLeadDistribution({ id: "one", decision: "confirmed", note: "On it" });
+  const input = { id: "one", decision: "confirmed", note: "On it" };
+  await assert.rejects(actions.respondLeadDistribution(input), /FORBIDDEN/);
+  const share = { audience: "partner", channel: "email", recipient: "partner@demo.invalid" };
+  await assert.rejects(actions.recordPush({ ...share, opportunityIds: ["mine", "emailed"] }), /FORBIDDEN/);
+  const sent = await actions.recordPush({ ...share, opportunityIds: ["mine"] });
+  assert.equal(sent.ok, true);
+  const saved = sql.prepare("SELECT opportunity_ids FROM push_jobs WHERE id=?").get(sent.push.id);
+  assert.deepEqual(JSON.parse(saved.opportunity_ids), ["mine"]);
+  const response = await actions.respondLeadDistribution({ ...input, opportunityId: "mine" });
   assert.equal(response.ok, true);
+  assert.deepEqual(response.distribution.opportunityIds, ["mine"]);
   const after = psmProjectRows(await actions.getPsmWorkspace());
   assert.equal(after.length, 2);
-  for (const project of after) {
-    const batch = project.tasks.find((task) => task.id === "one");
-    assert.equal(batch.status, "confirmed");
-    assert.equal(batch.responseNote, "On it");
-  }
-  assert.equal(sql.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='lead.confirmed'").get().n, 1);
-  assert.equal(sql.prepare("SELECT status FROM lead_distributions WHERE id='mixed'").get().status, "pending");
+  assert.equal(after.find((row) => row.id === "mine").primary.responseNote, "On it");
+  const sibling = after.find((row) => row.id === "emailed").primary;
+  assert.equal(sibling.status, "pending");
+  assert.equal(sibling.responseNote, "");
+  const logs = sql.prepare("SELECT metadata FROM audit_logs WHERE action='lead.confirmed'").all();
+  assert.deepEqual(
+    logs.map((row) => JSON.parse(row.metadata).opportunityIds),
+    [["mine"]],
+  );
+  assert.equal(sql.prepare("SELECT count(*) n FROM lead_distributions WHERE status <> 'pending'").get().n, 0);
+});
+
+test("a new assignment supersedes only this recipient's project and mixed scopes remain private", async (t) => {
+  const { actions: a, sql, load } = workspace(t);
+  const { psmProjectRows } = load("./app/follow-up");
+  sql.exec(`UPDATE lead_distributions SET requested_at=2000 WHERE id='mixed';
+    UPDATE lead_distributions SET opportunity_ids='["other","mine"]' WHERE id='two'`);
+  const input = { id: "mixed", opportunityId: "mine", decision: "returned", note: "Missing deadline" };
+  assert.equal((await a.respondLeadDistribution({ ...input, id: "one" })).ok, false);
+  await assert.rejects(a.respondLeadDistribution({ ...input, id: "two" }), /FORBIDDEN/);
+  for (const opportunityId of ["wrong", "foreign"])
+    await assert.rejects(a.respondLeadDistribution({ ...input, opportunityId }), /FORBIDDEN/);
+  await assert.rejects(a.respondLeadDistribution({ ...input, opportunityId: "emailed" }), /INVALID_PROJECT/);
+  await assert.rejects(a.respondLeadDistribution({ ...input, note: " " }), /INVALID_FEEDBACK/);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM audit_logs").get().n, 0);
+  const result = await a.respondLeadDistribution(input);
+  assert.equal(result.ok, true);
+  assert.equal(result.distribution.requestNote, "");
+  assert.deepEqual(result.distribution.opportunityIds, ["mine"]);
+  const mine = psmProjectRows(await a.getPsmWorkspace()).find((row) => row.id === "mine");
+  assert.equal(mine.primary.id, "mixed");
+  assert.equal(mine.primary.status, "returned");
+  assert.equal(mine.primary.responseNote, input.note);
+  assert.equal(mine.primary.requestNote, "");
+  assert.equal(mine.tasks.find((t) => t.id === "one").superseded, true);
+  sql.exec("UPDATE users SET identity_type='huawei_admin'");
+  const tasks = await a.getLeadDistributions();
+  const other = tasks.find((t) => t.id === "two" && t.opportunityIds[0] === "mine");
+  assert.equal(other.superseded, false);
+  assert.equal(other.status, "pending");
+  const row = load("./app/follow-up").followUpRows([{ id: "mine" }], tasks, Date.now())[0];
+  assert.equal(row.current.length, 2);
+  assert.equal(row.pending.length, 1);
+});
+
+test("one dispatch supports independent decisions, per-project reporting and safe retries", async (t) => {
+  const { actions: a, sql, load, add } = fixture(t);
+  const ids = ["A", "B", "C"];
+  ids.forEach((id) => add(id));
+  const assigneeIds = ["DISP-ELEC-SM", "DISP-EDU-SM"];
+  const { distributions } = await a.createLeadDistribution({
+    opportunityIds: ids,
+    assigneeIds,
+    industryTags: ["Electricity", "Education"],
+    contacts: assigneeIds.map((ownerId, i) => ({
+      ownerId,
+      name: "Demo",
+      email: i ? "Staff@demo.invalid" : "staff@demo.invalid",
+    })),
+  });
+  assert.equal(distributions.length, 3);
+  const id = distributions[0].id;
+  assert.ok(distributions.every((item) => item.id === id));
+  sql.exec(`UPDATE users SET identity_type='psm',country_scope='["Iraq"]',industry_scope='["Electricity"]'`);
+  const before = await a.getPsmWorkspace();
+  const decide = (opportunityId, decision, note) =>
+    a.respondLeadDistribution({ id, opportunityId, decision, note });
+  const [accept, sendBack] = await Promise.all([
+    decide("A", "confirmed", "Next week"),
+    decide("B", "returned", "Need scope"),
+  ]);
+  assert.ok(accept.ok && sendBack.ok);
+  const { replaceDecision, followUpRows } = load("./app/follow-up");
+  const local = replaceDecision(replaceDecision(before, accept.distribution), sendBack.distribution);
+  const statuses = (rows) =>
+    Object.fromEntries(rows.map((row) => [row.opportunityIds[0], [row.status, row.responseNote]]));
+  const expected = { A: ["confirmed", "Next week"], B: ["returned", "Need scope"], C: ["pending", ""] };
+  assert.deepEqual(statuses(local), expected);
+  assert.deepEqual(statuses(await a.getPsmWorkspace()), expected);
+  sql.exec("UPDATE users SET identity_type='huawei_admin'");
+  const tasks = await a.getLeadDistributions();
+  assert.deepEqual(statuses(tasks), expected);
+  const items = ids.map((id) => ({ id }));
+  assert.equal(followUpRows(items, tasks, Date.now()).filter((row) => row.confirmed).length, 1);
+  const metrics = load("./app/overview-metrics").dispatchMetrics(items, new Map(), tasks, [], []);
+  assert.deepEqual(Object.fromEntries(metrics.owners[0].projects.map((p) => [p.item.id, p.stage])), {
+    A: "confirmed",
+    B: "returned",
+    C: "pending",
+  });
+  const report = await a.getWeeklyReportSnapshot("2020-01-01", "2099-01-01", "internal");
+  assert.deepEqual(report.dispatch, { total: 3, confirmed: 1, returned: 1, pending: 1, overdue: 0 });
+  assert.equal(report.partnerReturned, 1);
+  sql.exec(
+    `CREATE TRIGGER fail_response BEFORE INSERT ON lead_project_responses BEGIN SELECT RAISE(ABORT,'fail'); END;`,
+  );
+  await assert.rejects(decide("C", "confirmed", "test"), /fail/);
+  sql.exec("DROP TRIGGER fail_response");
+  const replies = await Promise.all([decide("C", "returned", "Reason"), decide("C", "confirmed", "Next")]);
+  assert.equal(replies.filter((r) => r.ok).length, 1);
+  assert.equal(
+    sql.prepare("SELECT count(*) n FROM audit_logs WHERE action IN ('lead.confirmed','lead.returned')").get().n,
+    3,
+  );
+  assert.equal(sql.prepare("SELECT count(*) n FROM lead_project_responses").get().n, 3);
+});
+
+test("completed legacy batches are preserved, then reassigning one sibling reopens only that project", async (t) => {
+  const { actions: a, sql, load } = workspace(t);
+  const { psmProjectRows } = load("./app/follow-up");
+  sql.exec(
+    `UPDATE lead_distributions SET opportunity_ids='["mine","emailed"]',status='confirmed',response_note='Prior decision',responded_at=1500 WHERE id='one'`,
+  );
+  assert.ok(
+    psmProjectRows(await a.getPsmWorkspace()).every(
+      (p) => p.primary.status === "confirmed" && p.primary.responseNote === "Prior decision",
+    ),
+  );
+  assert.equal(
+    (await a.respondLeadDistribution({ id: "one", opportunityId: "mine", decision: "returned", note: "change" }))
+      .ok,
+    false,
+  );
+  sql.exec(`INSERT INTO lead_distributions(id,actor_id,opportunity_ids,industry_tags,assignee_id,assignee_name,assignee_email,assignee_role,requested_at)
+    VALUES('again','admin','["mine"]','[]','other-slot','New name','staff@demo.invalid','PSM',2000)`);
+  const rows = psmProjectRows(await a.getPsmWorkspace());
+  assert.equal(rows.find((p) => p.id === "mine").primary.status, "pending");
+  assert.equal(rows.find((p) => p.id === "emailed").primary.status, "confirmed");
+  assert.equal(sql.prepare("SELECT count(*) n FROM lead_project_responses").get().n, 0);
 });
 
 test("PSM pagination, filters and export use unique IDs, while the admin queue retains every task", (t) => {
@@ -210,7 +348,7 @@ test("PSM pagination, filters and export use unique IDs, while the admin queue r
     opportunityIds,
     opportunityTitles: opportunityIds.map(() => "Same title"),
     status,
-    requestedAt: new Date(now).toISOString(),
+    requestedAt: new Date(now + { batch: 0, repeat: 1, other: 4, mail: 2, back: 3 }[id]).toISOString(),
     assigneeName: "User",
     industryTags: [],
     ...(status === "email" && { emailPushId: id }),
@@ -219,7 +357,8 @@ test("PSM pagination, filters and export use unique IDs, while the admin queue r
     task("batch", ["A", "B", "A", "C", "D", "E", "F"], "pending"),
     task("repeat", ["B", "A"], "pending"),
     task("other", ["A"], "confirmed"),
-    task("mail", ["A", "B"], "email"),
+    task("mail", ["A", "B", "G"], "email"),
+    task("back", ["C"], "returned"),
   ];
   const render = (byProject) =>
     renderToStaticMarkup(
@@ -238,14 +377,16 @@ test("PSM pagination, filters and export use unique IDs, while the admin queue r
   assert.equal(html.match(/Share with partner/g).length, 5);
   assert.equal(html.match(/id=A&amp;/g).length, 1);
   assert.match(html, /id=A&amp;lang=en&amp;push=mail/);
-  assert.match(html, /Today · 6/);
-  assert.match(html, /Pending <b>6<\/b>/);
+  assert.doesNotMatch(html, /Accept batch|Return batch|整批/);
+  assert.match(html, /Today · 7/);
+  assert.match(html, /Pending <b>4<\/b>/);
   assert.match(html, /Accepted <b>1<\/b>/);
-  assert.match(html, /Email <b>2<\/b>/);
-  assert.match(html, /Export filtered projects · 6/);
-  assert.match(html, /1–5 \/ 6/);
+  assert.match(html, /Returned <b>1<\/b>/);
+  assert.match(html, /Email only <b>1<\/b>/);
+  assert.match(html, /Export filtered projects · 7/);
+  assert.match(html, /1–5 \/ 7/);
   const admin = render(false);
-  assert.equal(admin.match(/class="fu-task"/g).length, 4);
-  assert.match(admin, /4 tasks · 6 unique projects/);
-  assert.match(admin, /Today · 4/);
+  assert.equal(admin.match(/class="fu-task"/g).length, 5);
+  assert.match(admin, /13 results/);
+  assert.match(admin, /Today · 13/);
 });

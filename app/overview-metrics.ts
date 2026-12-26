@@ -38,7 +38,8 @@ export function radarMetrics(items: Opportunity[], tracking: Tracking, through: 
 export function dispatchMetrics(items: Opportunity[], tracking: Tracking, tasks: LeadDistributionView[],
   directory: IndustryDispatchOwner[], progress: Activity["partners"]) {
   const byId = new Map(items.map(item => [item.id, item]));
-  const sent = dispatchedOpportunityIds(tasks, tracking);
+  const current = tasks.filter(task => !task.superseded);
+  const sent = dispatchedOpportunityIds(current, tracking);
   const active = items.filter(item => (tracking.get(item.id)?.status ?? "tracked") === "tracked");
   const waiting = active.filter(item => !sent.has(item.id));
   const assigned = active.filter(item => sent.has(item.id));
@@ -50,11 +51,11 @@ export function dispatchMetrics(items: Opportunity[], tracking: Tracking, tasks:
     partners.set(pair.opportunityId, list);
   }
   const roster = directory.flatMap(owner => [owner, ...(owner.routes ?? [])].map(person => ({ assigneeName: person.name })));
-  const names = recipientOptions([...roster, ...tasks.filter(task => task.opportunityIds.some(id => byId.has(id)))]);
+  const names = recipientOptions([...roster, ...current.filter(task => task.opportunityIds.some(id => byId.has(id)))]);
   const assignments = new Map<string, Map<string, LeadDistributionView>>();
   // An industry slot can route to several people. Keep each person's most
   // recent decision per opportunity, even across batches and industry changes.
-  for (const task of tasks) {
+  for (const task of current) {
     const key = recipientFilterKey(task);
     if (!names.has(key)) continue;
     const latest = assignments.get(key) ?? new Map<string, LeadDistributionView>();

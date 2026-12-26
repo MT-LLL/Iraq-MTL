@@ -1,7 +1,7 @@
 import { withoutMeedLinks } from "./publication";
 import { reportPeriod } from "./report-period";
 import { and, eq, gte, lt } from "drizzle-orm";
-import { leadDistributions, pushJobs } from "../db/schema";
+import { leadProjectItems, pushJobs } from "../db/schema";
 import { activeCatalog, parseJson, type Database } from "./catalog";
 import type { Opportunity } from "./data";
 import { partnerBrief } from "./partner-brief";
@@ -61,24 +61,24 @@ export async function reportData(db: Database, weekStart: string, weekEnd: strin
         and(eq(pushJobs.channel, "email"), gte(pushJobs.createdAt, from), lt(pushJobs.createdAt, until)),
       ),
     db
-      .select({ id: leadDistributions.id })
-      .from(leadDistributions)
+      .select({ id: leadProjectItems.id })
+      .from(leadProjectItems)
       .where(
         and(
-          eq(leadDistributions.status, "returned"),
-          gte(leadDistributions.respondedAt, from),
-          lt(leadDistributions.respondedAt, until),
+          eq(leadProjectItems.status, "returned"),
+          gte(leadProjectItems.respondedAt, from),
+          lt(leadProjectItems.respondedAt, until),
         ),
       ),
     db
       .select({
-        requestedAt: leadDistributions.requestedAt,
-        respondedAt: leadDistributions.respondedAt,
-        status: leadDistributions.status,
-        metadata: leadDistributions.metadata,
+        requestedAt: leadProjectItems.requestedAt,
+        respondedAt: leadProjectItems.respondedAt,
+        status: leadProjectItems.status,
+        metadata: leadProjectItems.metadata,
       })
-      .from(leadDistributions)
-      .where(and(gte(leadDistributions.requestedAt, from), lt(leadDistributions.requestedAt, until))),
+      .from(leadProjectItems)
+      .where(and(gte(leadProjectItems.requestedAt, from), lt(leadProjectItems.requestedAt, until))),
   ]);
   const delivered = pushes.filter((job) => job.status === "sent" || job.status === "acknowledged");
   const partner = delivered.filter((job) => job.audience === "partner");

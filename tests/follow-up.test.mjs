@@ -150,7 +150,7 @@ test("weekly cohort is frozen at Baghdad week end, distinguishes prior returns a
   const { actions, sql, load, add, DB } = fixture(t);
   add("MEED-A");
   const insert = sql.prepare(
-    "INSERT INTO lead_distributions(id, actor_id,opportunity_ids,industry_tags,assignee_id,assignee_name,assignee_email,assignee_role,status,requested_at,responded_at,metadata) VALUES(?,'u','[]','[]','a','name','demo','role',?,?,?,?)",
+    "INSERT INTO lead_distributions(id, actor_id,opportunity_ids,industry_tags,assignee_id,assignee_name,assignee_email,assignee_role,status,requested_at,responded_at,metadata) VALUES(?,'u','[\"MEED-A\"]','[]','a','name','demo','role',?,?,?,?)",
   );
   for (const [ix, status, start, end] of [
     [1, "returned", -1, 1],
@@ -245,9 +245,9 @@ test("radar groups successful dispatches once, preserves active follow-up and re
   const batch = { ...input, opportunityIds: ["MEED-A", "MEED-B"] };
   const { distributions } = await actions.createLeadDistribution(batch);
   assert.deepEqual(await list(), batch.opportunityIds);
-  await actions.respondLeadDistribution({ id: distributions[0].id, decision: "confirmed", note: "Accepted" });
+  await actions.respondLeadDistribution({ id: distributions[0].id, opportunityId:"MEED-A", decision: "confirmed", note: "Accepted" });
   const repeat = await actions.createLeadDistribution(batch);
-  await actions.respondLeadDistribution({ id: repeat.distributions[0].id, decision: "returned", note: "Reassign" });
+  await actions.respondLeadDistribution({ id: repeat.distributions[0].id, opportunityId:"MEED-A", decision: "returned", note: "Reassign" });
   assert.deepEqual(await list(), batch.opportunityIds);
   await actions.setOpportunityTracking({ opportunityIds: ["MEED-A"], status: "archived", reason: "Paused" });
   assert.deepEqual(await list(), ["MEED-B"]);
@@ -258,7 +258,7 @@ test("radar groups successful dispatches once, preserves active follow-up and re
   assert.deepEqual(await list(), []);
   await actions.setOpportunityTracking({ opportunityIds: ["MEED-A"], status: "tracked" });
   assert.deepEqual(await list(), ["MEED-A"]);
-  assert.equal((await actions.getLeadDistributions()).length, 2);
+  assert.equal((await actions.getLeadDistributions()).length, 4);
 });
 
 test("assignee filter groups names across industry slots without combining task records", t => {

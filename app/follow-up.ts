@@ -78,6 +78,7 @@ export function recipientOptions(tasks: Pick<LeadDistributionView, "assigneeName
 export function followUpRows(items: Opportunity[], tasks: LeadDistributionView[], now: number) {
   const byId = new Map<string, LeadDistributionView[]>();
   for (const task of tasks) {
+    if (task.superseded) continue;
     for (const id of new Set(task.opportunityIds)) {
       const list = byId.get(id) ?? [];
       list.push(task);
@@ -90,11 +91,14 @@ export function followUpRows(items: Opportunity[], tasks: LeadDistributionView[]
       // Each owner has an independent decision. New assignments supersede their prior return.
       const latest = new Map<string, LeadDistributionView>();
       for (const task of history) {
-        const prev = latest.get(task.assigneeId);
-        if (!prev || task.requestedAt > prev.requestedAt) latest.set(task.assigneeId, task);
+        // The server already grouped these items by private mailbox. Distinct
+        // people with the same display name must retain independent decisions.
+        const owner = task.superseded === false ? task.id : task.assigneeId;
+        const prev = latest.get(owner);
+        if (!prev || task.requestedAt > prev.requestedAt) latest.set(owner, task);
       }
       const current = [...latest.values()];
-      const pending = history
+      const pending = current
         .filter((t) => t.status === "pending")
         .sort((a, b) => (dueTime(a) ?? Infinity) - (dueTime(b) ?? Infinity));
       const confirmed = current.some((t) => t.status === "confirmed");
@@ -194,8 +198,13 @@ export function dispatchSummary(tasks: WeeklyTask[], until: Date, now: number) {
   return { total, confirmed, returned, pending: total - confirmed - returned, overdue };
 }
 
-// The PSM inbox is paged by project. Keep the original tasks intact because
-// the server records one decision per assignment and one feedback link per email.
+// A decision is scoped to a (dispatch, project) pair, never to every sibling.
+export function replaceDecision(tasks: LeadDistributionView[], decision: LeadDistributionView) {
+  return tasks.map((task) =>
+    task.id === decision.id && task.opportunityIds[0] === decision.opportunityIds[0] ? decision : task,
+  );
+}
+
 export type PsmProjectRow = {
   id: string;
   title: string;
@@ -204,29 +213,44 @@ export type PsmProjectRow = {
   emailPushId?: string;
 };
 
-export function psmProjectRows(orderedTasks: LeadDistributionView[]) {
-  const projects = new Map<string, PsmProjectRow>();
-  for (const task of orderedTasks) {
+// Legacy assignments and email reminders may contain several project IDs.
+export function perProjectTasks(tasks: LeadDistributionView[]) {
+  return tasks.flatMap((task) => {
+    if (task.opportunityIds.length === 1) return [task];
     const seen = new Set<string>();
-    task.opportunityIds.forEach((id, index) => {
-      if (seen.has(id)) return;
+    return task.opportunityIds.flatMap((id, index) => {
+      if (seen.has(id)) return [];
       seen.add(id);
-      const project = projects.get(id);
-      if (!project) {
-        projects.set(id, {
-          id,
-          title: task.opportunityTitles[index] || id,
-          primary: task,
-          tasks: [task],
-          emailPushId: task.emailPushId,
-        });
-        return;
-      }
-      project.tasks.push(task);
-      // Urgent tasks sort first. A later email must not hide a queue decision.
-      if (project.primary.emailPushId && !task.emailPushId) project.primary = task;
-      if (!project.emailPushId && task.emailPushId) project.emailPushId = task.emailPushId;
+      return [{ ...task, opportunityIds: [id], opportunityTitles: [task.opportunityTitles[index] || id] }];
+    });
+  });
+}
+
+// Resolve the current assignment *before* applying any filters. An older
+// dispatch can be read in history but cannot become actionable via a date tab.
+export function psmProjectRows(tasks: LeadDistributionView[]) {
+  const grouped = new Map<string, LeadDistributionView[]>();
+  const recent = [...tasks].sort(
+    (a, b) => b.requestedAt.localeCompare(a.requestedAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+  );
+  for (const task of perProjectTasks(recent)) {
+    const id = task.opportunityIds[0];
+    const list = grouped.get(id) ?? [];
+    list.push(task);
+    grouped.set(id, list);
+  }
+  const projects: PsmProjectRow[] = [];
+  for (const [id, history] of grouped) {
+    const mail = history.find((task) => task.emailPushId);
+    const primary = history.find((task) => !task.emailPushId && !task.superseded) ?? mail;
+    if (!primary) continue;
+    projects.push({
+      id,
+      title: primary.opportunityTitles[0] || id,
+      tasks: history,
+      primary,
+      emailPushId: mail?.emailPushId,
     });
   }
-  return [...projects.values()];
+  return projects;
 }

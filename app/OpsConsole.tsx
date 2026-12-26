@@ -30,7 +30,7 @@ import { FIXED_RESPONSE_TACTIC_CODE, MAX_RESPONSE_TEMPLATE_ROWS, createResponseT
 import { localText, opportunityBrief as pushOpportunityBrief } from "./localization";
 import { FollowUpPanel, DispatchQueue, useFollowUpFilters, type Respond } from "./FollowUpPanel";
 import { contactError, directoryContact, type DispatchContact } from "./dispatch-contact";
-import { dispatchedOpportunityIds, followUpRows } from "./follow-up";
+import { dispatchedOpportunityIds, followUpRows, replaceDecision } from "./follow-up";
 import { Overview } from "./Overview";
 import { WeeklyReportView } from "./WeeklyReportView";
 
@@ -1579,11 +1579,11 @@ function LeadDispatchModal({
 }
 
 function DispatchView({ owners, admin, onImported, lang, queue, now, target, back, clear, onRespond }: { admin: boolean; onImported: (owners: IndustryDispatchOwner[]) => void; owners: IndustryDispatchOwner[]; lang: Lang; queue: LeadDistributionView[]; now:number; target:string; back:()=>void; clear:()=>void; onRespond: Respond }) {
-  const pending = queue.filter(row => row.status === "pending");
-  const confirmed = queue.filter(row => row.status === "confirmed");
-  const returned = queue.filter(row => row.status === "returned");
+  const pending = queue.filter(row => !row.superseded && row.status === "pending");
+  const confirmed = queue.filter(row => !row.superseded && row.status === "confirmed");
+  const returned = queue.filter(row => !row.superseded && row.status === "returned");
   return <div className="workspace-view dispatch-view">
-    <div className="view-intro compact"><div><span className="section-kicker">LEAD DISPATCH ROUTER</span><h1>{tr(lang,"线索分发与确认","Lead dispatch & confirmation")}</h1><p>{tr(lang,"按行业标签匹配解决方案经理，确认分发后由经理接收或退回线索。","Industry tags match each lead to a solution manager for acceptance or return.")}</p></div><div className="dispatch-kpis"><div><strong>{pending.length}</strong><span>{tr(lang,"待确认","Pending")}</span></div><div><strong>{confirmed.length}</strong><span>{tr(lang,"已确认","Confirmed")}</span></div><div><strong>{returned.length}</strong><span>{tr(lang,"已退回","Returned")}</span></div></div></div>
+    <div className="view-intro compact"><div><span className="section-kicker">LEAD DISPATCH ROUTER</span><h1>{tr(lang,"线索分发与确认","Lead dispatch & confirmation")}</h1><p>{tr(lang,"按行业标签匹配解决方案经理，确认分发后由经理接收或退回线索。","Industry tags match each lead to a solution manager for acceptance or return.")}</p></div><div className="dispatch-kpis"><div><strong>{pending.length}</strong><span>{tr(lang,"待确认","Pending")}</span></div><div><strong>{confirmed.length}</strong><span>{tr(lang,"已接收","Accepted")}</span></div><div><strong>{returned.length}</strong><span>{tr(lang,"已退回","Returned")}</span></div></div></div>
     {admin && <PsmFeedbackInbox lang={lang}/>}
     <DispatchQueue key={target} back={back} tasks={queue} lang={lang} target={target} clear={clear} now={now} respond={onRespond}/>
     <IndustryDirectory owners={owners} zh={lang === "zh"} admin={admin} onImported={onImported} industryLabel={industry => localTerm(lang, industry)}/>
@@ -2228,13 +2228,13 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
   const toggleGolden = () => { const next = new Set(goldenIds); if(next.has(selected.id)){next.delete(selected.id);showToast('已从金种子候选中移除');}else{next.add(selected.id);showToast('已提交华为管理员审批');} setGoldenIds(next); };
   const respondDistribution: Respond = async (row, decision, note) => {
     try {
-      const result = await respondLeadDistribution({ id: row.id, decision, note });
+      const result = await respondLeadDistribution({ id: row.id, opportunityId: row.opportunityIds[0], decision, note });
       if (!result.ok) {
-        showToast(tr(lang,"该任务已有反馈，正在刷新队列","Already answered. Refreshing queue."));
+        showToast(tr(lang,"分发记录已变更，正在刷新队列","Assignment changed. Refreshing queue."));
         setLeadDistributions(await getLeadDistributions());
         return;
       }
-      setLeadDistributions(current => current.map(item => item.id === row.id ? result.distribution : item));
+      setLeadDistributions(current => replaceDecision(current, result.distribution));
       showToast(decision === "confirmed" ? tr(lang,"已确认接收该线索","Lead confirmed") : tr(lang,"已退回该线索","Lead returned"));
     } catch {
       showToast(tr(lang,"未能确认结果，请刷新队列后核对","Could not verify response. Refresh the queue to check"));
@@ -2249,7 +2249,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
 
   const canInternal = profile.identityType.startsWith('huawei_');
   const isPartnerUser = profile.identityType === "partner";
-  const pendingDispatchCount = leadDistributions.filter(row => row.status === "pending").length;
+  const pendingDispatchCount = leadDistributions.filter(row => !row.superseded && row.status === "pending").length;
   const visibleNav = isPartnerUser ? navItems.filter(item=>item.id === "radar") : profile.identityType === 'huawei_admin' ? navItems : navItems.filter(item=>item.id!=='approvals');
   const navBadge = (item: typeof navItems[number]) => item.id === "radar" ? String(activeOpportunities.length) : item.id === "updates" ? String(sourceScanRunCount) : item.id === "mtl" ? String(mtlAssets.length) : item.id === "dispatch" ? String(pendingDispatchCount) : item.id === "approvals" ? String(pendingAccounts.length) : item.badge;
   const renderNavItem = (item: typeof navItems[number]) => {
@@ -2349,8 +2349,11 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
       </div>
     </main>
     {canInternal && manualImportOpen&&<ManualImportModal lang={lang} close={()=>setManualImportOpen(false)} onCreated={acceptManualOpportunity} onToast={showToast}/>}
-    {canInternal && dispatchOpen&&<LeadDispatchModal history={leadDistributions} owners={dispatchOwners} items={dispatchItems} lang={lang} close={()=>setDispatchOpen(false)} onCreated={rows => {
-      setLeadDistributions(current => [...rows, ...current]);
+    {canInternal && dispatchOpen&&<LeadDispatchModal history={leadDistributions} owners={dispatchOwners} items={dispatchItems} lang={lang} close={()=>setDispatchOpen(false)} onCreated={() => {
+      void getLeadDistributions().then(fresh => {
+        setLeadDistributions(fresh);
+        setDispatchStale(false);
+      }).catch(() => setDispatchStale(true));
       setDetailOrigin(null);
       setDispatchTarget("");
       if (view === "radar") {
