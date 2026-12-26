@@ -80,10 +80,16 @@ test("upgrade can resume after a partial 0007 and repeated upgrades preserve exi
     db.exec(readFileSync("drizzle/" + file, "utf8"));
   db.exec("ALTER TABLE opportunities ADD COLUMN key_project_milestones TEXT NOT NULL DEFAULT '';");
   const execute = (command) => (command.startsWith("PRAGMA") ? db.prepare(command).all() : db.exec(command));
+  db.exec(`INSERT INTO lead_distributions(id,actor_id,opportunity_ids,industry_tags,assignee_id,
+    assignee_name,assignee_email,assignee_role,requested_at)
+    VALUES('old','admin','["A","B"]','[]','owner','Demo','owner@demo.invalid','PSM',1)`);
   upgrade(execute);
+  db.exec("INSERT INTO lead_project_responses VALUES('old','A','confirmed','OK',2)");
   db.exec("INSERT INTO internal_resources(name,content) VALUES('test','retained')");
   upgrade(execute);
   assert.equal(db.prepare("SELECT content FROM internal_resources").get().content, "retained");
+  const items = db.prepare("SELECT project_id, status FROM lead_project_items ORDER BY project_id").all();
+  assert.deepEqual(items.map(item => item.status), ["confirmed", "pending"]);
   db.exec("ALTER TABLE opportunities DROP COLUMN latest_news");
   upgrade(execute);
   db.exec("DROP TABLE source_scan_runs");

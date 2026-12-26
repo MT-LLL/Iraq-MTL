@@ -1,4 +1,4 @@
-import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, real, sqliteTable, sqliteView, text } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
@@ -111,7 +111,7 @@ export const pushJobs = sqliteTable("push_jobs", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
 
-export const leadDistributions = sqliteTable("lead_distributions", {
+const distributionColumns = () => ({
   id: text("id").primaryKey(),
   actorId: text("actor_id").notNull(),
   opportunityIds: text("opportunity_ids").notNull(),
@@ -127,6 +127,23 @@ export const leadDistributions = sqliteTable("lead_distributions", {
   requestedAt: integer("requested_at", { mode: "timestamp_ms" }).notNull(),
   respondedAt: integer("responded_at", { mode: "timestamp_ms" }),
 });
+
+export const leadDistributions = sqliteTable("lead_distributions", distributionColumns());
+
+export const leadProjectResponses = sqliteTable("lead_project_responses", {
+  distributionId: text("distribution_id").notNull().references(() => leadDistributions.id),
+  opportunityId: text("opportunity_id").notNull(),
+  status: text("status").notNull(),
+  responseNote: text("response_note").notNull(),
+  respondedAt: integer("responded_at", { mode: "timestamp_ms" }).notNull(),
+}, table => [primaryKey({columns: [table.distributionId, table.opportunityId]})]);
+
+export const leadProjectItems = sqliteView("lead_project_items", {
+  ...distributionColumns(),
+  projectId: text("project_id").notNull(),
+  individual: integer("individual", { mode: "boolean" }).notNull(),
+  current: integer("is_current", { mode: "boolean" }).notNull(),
+}).existing();
 
 export const sourceScanRuns = sqliteTable("source_scan_runs", {
   id: text("id").primaryKey(),

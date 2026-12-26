@@ -10,6 +10,7 @@ import {
   dueTime,
   funnel,
   overdue,
+  perProjectTasks,
   psmProjectRows,
   type PsmProjectRow,
   recipientFilterKey,
@@ -74,8 +75,7 @@ function Pager({
     </div>
   );
 }
-const pageStart = (offset: number, total: number) =>
-  Math.min(offset, 5 * Math.floor(Math.max(0, total - 1) / 5));
+const pageStart = (offset: number, total: number) => Math.min(offset, 5 * Math.floor(Math.max(0, total - 1) / 5));
 
 export function useFollowUpFilters() {
   const [channel, setChannel] = useState<Channel | "all">("all");
@@ -246,11 +246,7 @@ export function FollowUpPanel({
                         names[row.source],
                         row.days !== null ? item.deadline : null,
                         isStage ? item.id : task?.assigneeName,
-                        row.late.length
-                          ? zh
-                            ? row.late.length + " 项超时"
-                            : row.late.length + " overdue"
-                          : null,
+                        row.late.length ? (zh ? row.late.length + " 项超时" : row.late.length + " overdue") : null,
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -269,13 +265,10 @@ export function FollowUpPanel({
                         )}
                         {row.returned && (
                           <span>
-                            {zh ? "已退回" : "Returned"} ·{" "}
-                            {row.current.map((t) => t.assigneeName).join(" / ")}
+                            {zh ? "已退回" : "Returned"} · {row.current.map((t) => t.assigneeName).join(" / ")}
                           </span>
                         )}
-                        <button onClick={() => queue(item.id)}>
-                          {zh ? "分发记录" : "Dispatch history"} ↗
-                        </button>
+                        <button onClick={() => queue(item.id)}>{zh ? "分发记录" : "Dispatch history"} ↗</button>
                       </div>
                     )}
                     {!isStage && row.returned && (
@@ -342,125 +335,90 @@ function taskTime(stamp: number, zh: boolean) {
   });
 }
 
-function taskStatus(task: LeadDistributionView, now: number, zh: boolean) {
-  if (task.emailPushId) return zh ? "邮件" : "Email";
+function taskStatus(task: LeadDistributionView, zh: boolean) {
+  if (task.emailPushId) return zh ? "仅邮件" : "Email only";
   if (task.status === "confirmed") return zh ? "已接收" : "Accepted";
   if (task.status === "returned") return zh ? "已退回" : "Returned";
-  if (overdue(task, now)) return zh ? "已超时" : "Overdue";
+  if (task.superseded) return zh ? "已被重新分发替代" : "Superseded";
   return zh ? "待确认" : "Pending";
 }
 
-function ProjectRow({
-  project,
-  zh,
-  now,
-  onShare,
-  respond,
-  expanded,
-  toggle,
-}: {
-  project: PsmProjectRow;
-  zh: boolean;
-  now: number;
-  onShare?: (id: string) => void;
-  respond: Respond;
-  expanded: boolean;
-  toggle: () => void;
-}) {
-  const { id, title, primary, emailPushId, tasks } = project;
-  const pending = tasks.some((task) => task.status === "pending" && !task.partial);
-  const due = primary.status === "pending" ? dueTime(primary) : null;
-  const state = overdue(primary, now) ? "overdue" : primary.status;
+function ProjectHistory({ project, zh }: { project: PsmProjectRow; zh: boolean }) {
   return (
-    <article className="psm-project">
-      <a className="psm-project-link" href={detailLink(id, zh, emailPushId)} target="_blank" rel="noreferrer">
-        <strong>
-          {title} <OpenDetailIcon />
-        </strong>
-        <small>
-          {id} ·{" "}
-          {emailPushId ? (zh ? "查看详情并反馈" : "Details and feedback") : zh ? "查看详情" : "View details"}
-        </small>
-      </a>
-      <div className="psm-project-state">
-        <b data-status={state}>{taskStatus(primary, now, zh)}</b>
-        <small>
-          {due !== null
-            ? (zh ? "截止 " : "Due ") + taskTime(due, zh)
-            : (zh ? "分发 " : "Sent ") + taskTime(Date.parse(primary.requestedAt), zh)}
-        </small>
-      </div>
-      <div className="psm-project-actions">
-        <button className={pending ? "fu-next" : ""} aria-expanded={expanded} onClick={toggle}>
-          {expanded
-            ? zh
-              ? "收起记录"
-              : "Hide records"
-            : pending
-              ? zh
-                ? "处理分发"
-                : "Review"
-              : zh
-                ? "查看记录"
-                : "Records"}
-          {" · "}
-          {tasks.length} {expanded ? "▴" : "▾"}
-        </button>
-        {onShare && <button onClick={() => onShare(id)}>{zh ? "发给伙伴" : "Share with partner"}</button>}
-      </div>
-      {expanded && (
-        <div className="psm-records">
-          {tasks.map((task) => (
-            <Task key={task.id} task={task} projectId={id} zh={zh} now={now} respond={respond} />
-          ))}
-        </div>
-      )}
-    </article>
+    <ol className="psm-records" aria-label={zh ? "分发与邮件记录" : "Assignment and email history"}>
+      {project.tasks.map((task) => (
+        <li key={task.id}>
+          <time dateTime={task.requestedAt}>{taskTime(Date.parse(task.requestedAt), zh)}</time>
+          {task.emailPushId ? (
+            <a
+              className="psm-mail-link"
+              href={detailLink(project.id, zh, task.emailPushId)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {zh ? "查看邮件并反馈" : "View email and give feedback"} <OpenDetailIcon />
+            </a>
+          ) : (
+            <div>
+              <strong>
+                {task === project.primary
+                  ? zh
+                    ? "当前分发"
+                    : "Current assignment"
+                  : zh
+                    ? "历史分发"
+                    : "Previous assignment"}
+              </strong>
+              {task !== project.primary && (
+                <>
+                  {" "}
+                  · {task.status === "pending" ? (zh ? "已被重新分发替代" : "Superseded") : taskStatus(task, zh)}
+                </>
+              )}
+              {task.requestNote && (
+                <p>
+                  {zh ? "分发要求" : "Request"} · {task.requestNote}
+                </p>
+              )}
+              {task !== project.primary && task.respondedAt && (
+                <p>
+                  {taskTime(Date.parse(task.respondedAt), zh)}
+                  {task.responseNote && <> · {task.responseNote}</>}
+                </p>
+              )}
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
 
 function Task({
   task,
+  project,
   zh,
   now,
-  projectId,
+  onShare,
   respond,
 }: {
   task: LeadDistributionView;
+  project?: PsmProjectRow;
   zh: boolean;
   now: number;
-  projectId?: string;
+  onShare?: (id: string) => void;
   respond: Respond;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const [decision, setDecision] = useState<Decision | null>(null);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const late = overdue(task, now);
-  const by = dueTime(task);
-  const time = (stamp: number) => taskTime(stamp, zh);
-  const status = taskStatus(task, now, zh);
-  const batch = new Map<string, string>();
-  task.opportunityIds.forEach((id, index) => {
-    if (!batch.has(id)) batch.set(id, task.opportunityTitles[index] || id);
-  });
-  const grouped = projectId && !task.emailPushId && batch.size > 1 && !task.partial;
-  const links =
-    (!projectId || grouped) &&
-    [...batch].map(
-      ([id, title]) =>
-        id !== projectId && (
-          <div className="dispatch-link" key={id}>
-            <a href={detailLink(id, zh, task.emailPushId)} target="_blank" rel="noreferrer">
-              <strong>
-                {title} <OpenDetailIcon />
-              </strong>
-              <small>
-                {id} · {zh ? "查看详情" : "View details"}
-              </small>
-            </a>
-          </div>
-        ),
-    );
+  const id = task.opportunityIds[0];
+  const late = !task.superseded && overdue(task, now);
+  const actionable =
+    !task.superseded && !task.emailPushId && task.status === "pending" && task.opportunityIds.length === 1;
+  const due = actionable ? dueTime(task) : null;
+  const push = project?.emailPushId ?? task.emailPushId;
   const reason =
     decision === "returned"
       ? zh
@@ -469,69 +427,71 @@ function Task({
       : zh
         ? "下一步计划（选填）"
         : "Next step (optional)";
+  const controls = actionable && !decision && (
+    <>
+      <button className="fu-next" onClick={() => setDecision("confirmed")}>
+        {zh ? "确认接收" : "Accept"}
+      </button>
+      <button onClick={() => setDecision("returned")}>{zh ? "退回" : "Return"}</button>
+    </>
+  );
   return (
-    <article className="fu-task">
+    <article className={project ? "psm-project" : "fu-task"}>
       <div>
-        {projectId && task.emailPushId && (
-          <a
-            className="psm-mail-link"
-            href={detailLink(projectId, zh, task.emailPushId)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {zh ? "查看这封邮件的项目并反馈" : "Give feedback on this email"} <OpenDetailIcon />
-          </a>
+        <a className="psm-project-link" href={detailLink(id, zh, push)} target="_blank" rel="noreferrer">
+          <strong>
+            {task.opportunityTitles[0] || id} <OpenDetailIcon />
+          </strong>
+          <small>
+            {id} · {push ? (zh ? "查看详情并反馈" : "Details and feedback") : zh ? "查看详情" : "View details"}
+          </small>
+        </a>
+        {!project && (
+          <>
+            {!!task.industryTags.length && <p>{task.industryTags.join(" / ")}</p>}
+            <p>
+              {task.assigneeName} · {task.assigneeRole} · {taskTime(Date.parse(task.requestedAt), zh)}
+            </p>
+            {task.contact && (
+              <p>{[task.contact.company, task.contact.email, task.contact.phone].filter(Boolean).join(" · ")}</p>
+            )}
+          </>
         )}
-        {grouped ? (
-          <details className="psm-batch" open={decision !== null}>
-            <summary>
-              {zh
-                ? `本批共 ${batch.size} 个机会点 · 查看同批其他项目`
-                : `${batch.size} projects in batch · View other projects`}
-            </summary>
-            {links}
-          </details>
-        ) : (
-          !projectId && links
-        )}
-        {task.partial && (
-          <p className="fu-late">
-            {zh
-              ? "仅显示授权项目，请联系管理员拆分任务后再确认。"
-              : "Only authorized items shown. Ask an admin to split this task before responding."}
-          </p>
-        )}
-        {task.industryTags.length > 0 && <p>{task.industryTags.join(" / ")}</p>}
-        <p>
-          {task.assigneeName} · {task.assigneeRole} · {time(Date.parse(task.requestedAt))}
-        </p>
-        {task.contact && (
-          <p>{[task.contact.company, task.contact.email, task.contact.phone].filter(Boolean).join(" · ")}</p>
-        )}
-        <p>{task.requestNote}</p>
+        {task.requestNote && (actionable || !project) && <p>{task.requestNote}</p>}
         {task.responseNote && (
           <p>
             <b>{zh ? "反馈" : "Response"}</b> · {task.responseNote}
           </p>
         )}
       </div>
-      <div>
-        <b className={late ? "fu-late" : ""}>{status}</b>
-        <p>{by === null ? (zh ? "未设置时限" : "No time limit") : (zh ? "确认截止 " : "Due ") + time(by)}</p>
-        {task.respondedAt ? <p>{time(Date.parse(task.respondedAt))}</p> : null}
-        {!task.partial && task.status === "pending" && !decision && (
-          <div className="fu-tabs">
-            <button onClick={() => setDecision("returned")}>
-              {grouped ? (zh ? "退回整批" : "Return batch") : zh ? "退回" : "Return"}
-            </button>
-            <button className="fu-next" onClick={() => setDecision("confirmed")}>
-              {grouped ? (zh ? "接收整批" : "Accept batch") : zh ? "确认接收" : "Accept"}
-            </button>
-          </div>
+      <div className="psm-project-state">
+        <b data-status={task.status}>{taskStatus(task, zh)}</b>
+        {due !== null ? (
+          <small className={late ? "fu-late" : ""}>
+            {late ? (zh ? "已超时 · " : "Overdue · ") : zh ? "截止 " : "Due "}
+            {taskTime(due, zh)}
+          </small>
+        ) : (
+          <small>
+            {task.respondedAt ? (zh ? "处理 " : "Responded ") : zh ? "分发 " : "Sent "}
+            {taskTime(Date.parse(task.respondedAt || task.requestedAt), zh)}
+          </small>
         )}
+        {!project && actionable && <div className="fu-tabs">{controls}</div>}
       </div>
-      {!task.partial && task.status === "pending" && decision && (
+      {project && (
+        <div className="psm-project-actions">
+          {controls}
+          {onShare && <button onClick={() => onShare(id)}>{zh ? "发给伙伴" : "Share with partner"}</button>}
+          <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? (zh ? "收起" : "Hide") : zh ? "记录" : "History"} · {project.tasks.length}{" "}
+            {expanded ? "▴" : "▾"}
+          </button>
+        </div>
+      )}
+      {actionable && decision && (
         <form
+          className="project-decision"
           onSubmit={async (e) => {
             e.preventDefault();
             if (saving || (decision === "returned" && !note.trim())) return;
@@ -543,14 +503,10 @@ function Task({
             }
           }}
         >
+          <strong>
+            {decision === "returned" ? (zh ? "退回" : "Return") : zh ? "接收" : "Accept"} · {id}
+          </strong>
           <label>
-            {grouped && (
-              <strong className="psm-batch">
-                {zh
-                  ? `本次提交将处理整批 ${batch.size} 个机会点，提交后无法更改。`
-                  : `This decision is final for all ${batch.size} projects.`}
-              </strong>
-            )}
             {reason}
             <textarea
               maxLength={500}
@@ -586,6 +542,7 @@ function Task({
           </div>
         </form>
       )}
+      {project && expanded && <ProjectHistory project={project} zh={zh} />}
     </article>
   );
 }
@@ -615,7 +572,7 @@ export function DispatchQueue({
   back?: () => void;
   clear: () => void;
 }) {
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [filter, setFilter] = useState("all");
   const [owner, setOwner] = useState("");
   const [offset, setOffset] = useState(0);
@@ -623,43 +580,48 @@ export function DispatchQueue({
   const [dates, setDates] = useState(allDates);
   const today = baghdadDate(now);
   const range = addedRange(dates, today);
-  const assigned = target ? tasks.filter((t) => t.opportunityIds.includes(target)) : tasks;
+  const source = byProject ? tasks : perProjectTasks(tasks);
+  const assigned = target ? source.filter((t) => t.opportunityIds.includes(target)) : source;
   const day = (task: LeadDistributionView) => baghdadDate(Date.parse(task.requestedAt));
   const owners = recipientOptions(assigned);
   const selectedOwner = owners.has(owner) ? owner : "";
   const scoped = selectedOwner ? assigned.filter((t) => recipientFilterKey(t) === selectedOwner) : assigned;
-  const pool = scoped.filter((task) => matchesAddedDate(day(task), range));
+  // Filter one canonical row per project. Historical decisions and email
+  // reminders never add a second status or bring an old task back into view.
+  const projects = byProject ? psmProjectRows(scoped) : null;
+  const byId = new Map(projects?.map((project) => [project.id, project]));
+  const current = projects
+    ? projects.map((project) => project.primary)
+    : scoped.filter((task) => !task.superseded);
+  const history = byProject ? [] : scoped.filter((task) => task.superseded && matchesAddedDate(day(task), range));
+  const pool = current.filter((task) => matchesAddedDate(day(task), range));
   const options = [
     ["all", zh ? "全部" : "All"],
-    ["overdue", zh ? "超时" : "Overdue"],
     ["pending", zh ? "待确认" : "Pending"],
     ["confirmed", zh ? "已接收" : "Accepted"],
-    ...(tasks.some((task) => task.emailPushId) ? [["email", zh ? "邮件" : "Email"]] : []),
     ["returned", zh ? "已退回" : "Returned"],
+    ...(projects?.some((project) => project.primary.emailPushId) ? [["email", zh ? "仅邮件" : "Email only"]] : []),
+    ...(!byProject && tasks.some((t) => t.superseded) ? [["history", zh ? "历史记录" : "History"]] : []),
   ];
-  const matches = (t: LeadDistributionView, key: string) =>
-    key === "all" || (key === "overdue" ? overdue(t, now) : t.status === key);
-  const rows = pool
-    .filter((t) => matches(t, filter))
-    .sort(
-      (a, b) =>
-        Number(overdue(b, now)) - Number(overdue(a, now)) ||
-        Number(b.status === "pending") - Number(a.status === "pending") ||
-        (a.status === "pending" && b.status === "pending"
-          ? (dueTime(a) ?? Infinity) - (dueTime(b) ?? Infinity)
-          : b.requestedAt.localeCompare(a.requestedAt)),
+  const selected = options.some(([key]) => key === filter) ? filter : "all";
+  const match = (key: string) =>
+    key === "history" ? history : key === "all" ? pool : pool.filter((task) => task.status === key);
+  const rows = match(selected)
+    .filter((task) => selected !== "pending" || !onlyOverdue || overdue(task, now))
+    .sort((a, b) =>
+      selected === "history"
+        ? b.requestedAt.localeCompare(a.requestedAt)
+        : Number(overdue(b, now)) - Number(overdue(a, now)) ||
+          Number(b.status === "pending") - Number(a.status === "pending") ||
+          (a.status === "pending" && b.status === "pending"
+            ? (dueTime(a) ?? Infinity) - (dueTime(b) ?? Infinity)
+            : b.requestedAt.localeCompare(a.requestedAt)),
     );
-  const count = (items: LeadDistributionView[]) =>
-    byProject ? new Set(items.flatMap((task) => task.opportunityIds)).size : items.length;
-  const projects = byProject ? psmProjectRows(rows) : null;
-  const ids = projects
-    ? projects.map((project) => project.id)
-    : [...new Set(rows.flatMap((row) => row.opportunityIds))];
-  const total = projects ? projects.length : rows.length;
+  const ids = [...new Set(rows.flatMap((row) => row.opportunityIds))];
+  const total = rows.length;
   const start = pageStart(offset, total);
   function move(next: number) {
     setOffset(next);
-    setExpanded(null);
   }
   return (
     <section id="task-queue" className="panel fu-panel">
@@ -695,7 +657,7 @@ export function DispatchQueue({
         dispatch
         lang={lang}
         today={today}
-        count={count(scoped.filter((t) => day(t) === today))}
+        count={current.filter((t) => day(t) === today).length}
         value={dates}
         onChange={(next) => {
           setDates(next);
@@ -712,54 +674,55 @@ export function DispatchQueue({
         {options.map(([key, label]) => (
           <button
             key={key}
-            aria-pressed={filter === key}
+            aria-pressed={selected === key}
             onClick={() => {
               setFilter(key);
+              setOnlyOverdue(false);
               move(0);
             }}
           >
-            {label} <b>{count(pool.filter((t) => matches(t, key)))}</b>
+            {label} <b>{match(key).length}</b>
           </button>
         ))}
-      </div>
-      {projects ? (
-        <>
-          <p>
-            <b>{zh ? `共 ${total} 个机会点` : `${total} unique projects`}</b>
-            {zh
-              ? "　展开记录查看分发和邮件。接收或退回按原分发批次生效。"
-              : " · Expand a row to review assignments and emails. Decisions apply to the original batch."}
-          </p>
-          {projects.slice(start, start + 5).map((project) => (
-            <ProjectRow
-              key={project.id}
-              project={project}
-              zh={zh}
-              now={now}
-              onShare={onShare}
-              respond={respond}
-              expanded={expanded === project.id}
-              toggle={() => setExpanded(expanded === project.id ? null : project.id)}
+        {selected === "pending" && (
+          <label className="psm-overdue">
+            <input
+              type="checkbox"
+              checked={onlyOverdue}
+              onChange={(e) => {
+                setOnlyOverdue(e.target.checked);
+                move(0);
+              }}
             />
-          ))}
-        </>
-      ) : (
-        <>
-          <p>
-            <b>
-              {zh
-                ? `共 ${rows.length} 条任务 · ${ids.length} 个机会点`
-                : `${rows.length} tasks · ${ids.length} unique projects`}
-            </b>
-            {zh
-              ? "　点击项目名称查看详情。接收或退回适用于整条任务，提交后无法更改。"
-              : " · Open a project for details. Accepting or returning applies to the entire task and is final."}
-          </p>
-          {rows.slice(start, start + 5).map((task) => (
-            <Task key={task.id} task={task} zh={zh} now={now} respond={respond} />
-          ))}
-        </>
-      )}
+            {zh ? "仅看超时" : "Overdue only"} · {pool.filter((task) => overdue(task, now)).length}
+          </label>
+        )}
+      </div>
+      <p>
+        <b>{zh ? `共 ${total} 条` : `${total} results`}</b>
+        {byProject
+          ? zh
+            ? "　每个机会点按最新一次站内分发显示。接收、退回和发给伙伴只影响当前项目。"
+            : " · Each project shows its latest assignment. Accept, return or share one project at a time."
+          : selected === "history"
+            ? zh
+              ? "　已被后续分发替代，仅供查阅。"
+              : " · Superseded assignments are read-only."
+            : zh
+              ? "　每位责任人按项目单独确认。"
+              : " · Each assignee responds to each project separately."}
+      </p>
+      {rows.slice(start, start + 5).map((task) => (
+        <Task
+          key={JSON.stringify([task.id, task.opportunityIds[0]])}
+          task={task}
+          project={byId.get(task.opportunityIds[0])}
+          zh={zh}
+          now={now}
+          onShare={onShare}
+          respond={respond}
+        />
+      ))}
       {!total && (
         <p>
           {byProject

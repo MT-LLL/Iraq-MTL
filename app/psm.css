@@ -335,15 +335,16 @@
 
 /* The PSM queue has one main row per project, with the original records below. */
 .psm-content .fu-panel .psm-project {
-  grid-template-columns: minmax(0, 1fr) minmax(11rem, 18%) minmax(17rem, 25%);
+  grid-template-columns: minmax(0, 1fr) minmax(13rem, 17%) minmax(28rem, 36%);
   padding-block: 16px;
 }
+.psm-project > div:first-child, .psm-records li { overflow-wrap: anywhere; }
 .psm-project-link { color: #12455f; line-height: 1.4; }
 .psm-project-link strong { font-size: 1.03rem; font-weight: 700; }
 .psm-project-link:hover strong, .psm-mail-link:hover { text-decoration: underline; }
-.psm-content .psm-project-link small,
-.psm-content .psm-project-state small { display: block; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
-.psm-content .psm-project-link small, .psm-mail-link { color: #08665d; }
+.fu-panel .psm-project-link small,
+.fu-panel .psm-project-state small { display: block; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.fu-panel .psm-project-link small, .psm-mail-link { color: #08665d; }
 .psm-project-state b {
   display: inline-block;
   padding: 3px 9px;
@@ -354,7 +355,7 @@
 }
 .psm-project-state b[data-status="pending"] { color: #81500f; background: #fff1ce; }
 .psm-project-state b[data-status="confirmed"] { color: #065e53; background: #def4ed; }
-.psm-project-state b:is([data-status="overdue"],[data-status="returned"]) { color: #a23c26; background: #ffebe5; }
+.psm-project-state b[data-status="returned"] { color: #a23c26; background: #ffebe5; }
 .psm-project-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .psm-project-actions button[aria-expanded="true"] { color: white; background: #115363; }
 .psm-records {
@@ -365,10 +366,16 @@
   padding-inline: 16px;
   border-radius: 7px;
 }
-.psm-records .fu-task:first-child { border-top: none; }
-.psm-records .psm-batch { display: block; margin-bottom: 8px; color: #874720; font-weight: 650; }
-.psm-records summary { cursor: pointer; }
-.psm-records .fu-task p.fu-late { color: #a23c26; }
+.psm-records li { display: grid; grid-template-columns: 11rem 1fr; padding: 12px 0; gap: 8px; border-bottom: 1px solid #dae6e6; }
+.psm-records li:last-child { border-bottom: none; }
+.psm-records time { font-size: var(--text-copy); color: #516670; }
+.psm-records .psm-mail-link { text-decoration: underline; }
+.psm-overdue { display: flex; align-items: center; gap: 6px; margin-left: 8px; color: #a23c26; }
+.fu-panel .psm-project-state small.fu-late { color: #a23c26; font-weight: 600; }
+.fu-panel .project-decision { grid-column: 1/-1; width:100%; background:#f1f7f7; border-radius:8px; padding:14px; }
+.project-decision label { display: block; margin-top: 8px; font-size: var(--text-copy); }
+.project-decision textarea { margin-top: 6px; width: 100%; min-height: 5rem; display:block; background: white; border:1px solid #acc4cb; border-radius: 8px; padding: 10px; }
+.project-decision .fu-tabs { margin-bottom: 0; }
 @media (max-width: 1050px) {
   .psm-content .fu-panel .psm-project { grid-template-columns: minmax(0,1fr) auto; gap: 10px; }
   .psm-project-actions { grid-column: 1/-1; justify-content: flex-start; }
@@ -377,4 +384,5 @@
   .psm-content .fu-panel .psm-project { grid-template-columns: minmax(0,1fr); }
   .psm-project-state { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .psm-records { padding-inline: 10px; }
+  .psm-records li { grid-template-columns: minmax(0,1fr); }
 }
