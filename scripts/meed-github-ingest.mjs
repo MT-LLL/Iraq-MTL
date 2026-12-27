@@ -636,7 +636,8 @@ async function loginAndDownload(targetUrl = projectSearchUrl, artifactPrefix = "
   const { chromium } = await import("playwright");
   if (!verifyNewsOnly) await mkdir(artifactDir, { recursive: true });
   const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ acceptDownloads: true });
+  const context = await browser.newContext({ acceptDownloads: true });
+  const page = await context.newPage();
   try {
     await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 90000 });
 
@@ -735,7 +736,7 @@ async function verifyNews() {
     const buffer = await (await import("node:fs/promises")).readFile(filePath);
     const {records, news} = readProjectExport(buffer);
     console.log("MEED read-only news check", JSON.stringify(news));
-    await verifyOverview(browser, selectPromoted(records));
+    await verifyOverview(browser, records);
   } finally {
     await browser.close();
   }

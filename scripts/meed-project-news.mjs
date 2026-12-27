@@ -40,20 +40,24 @@ export function inspectNewsLayout() {
   const matches = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6,a,button,div,span,p,li,th,strong,b,label,legend")]
     .filter(n=>label(n) && ![...n.children].some(c=>label(c)))
     .slice(0,12);
-  return matches.map(n=>({
+  const anchors = ["MAP", "LatestNews"].map(id => {
+    const el = document.getElementById(id) ?? document.getElementsByName(id)[0];
+    return {id, anchor:describe(el,4), after:describe(el?.nextElementSibling,3), parent:describe(el?.parentElement,2)};
+  });
+  return anchors.concat(matches.map(n=>({
     section:label(n), parent:describe(n.parentElement,2),
     after:describe(n.nextElementSibling,3), afterParent:describe(n.parentElement?.nextElementSibling,3),
     afterBlock:describe(n.parentElement?.parentElement?.nextElementSibling,2),
-  }));
+  })));
 }
 
 export async function verifyOverview(browser, records) {
   const page = await browser.contexts()[0].newPage();
-  const samples = [records.find(r=>r.latestNews), records.find(r=>!r.latestNews)].filter(Boolean);
+  const samples = [...new Set([records.at(-1), records.find(r=>r.latestNews), records.find(r=>!r.latestNews)].filter(Boolean))];
   for (const record of samples) {
-    const ok = await openOverview(page, record.newProjectId);
+    const ok = await openOverview(page, record.newProjectId).catch(()=>false);
     if (!ok) {console.log("MEED overview unavailable"); continue;}
-    await page.waitForTimeout(4000);
+    await page.waitForTimeout(3500);
     console.log("MEED layout",JSON.stringify({hasLatest:!!record.latestNews,sections:await page.evaluate(inspectNewsLayout)}));
   }
   await page.close();
