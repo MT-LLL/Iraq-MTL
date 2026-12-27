@@ -1,3 +1,4 @@
+import { collectionSchedule } from "./collection-schedule";
 import { autoReleaseUpdate } from "./generated-release-note";
 
 export type Priority = "P0" | "P1" | "P2" | "WATCH";
@@ -1104,15 +1105,14 @@ export const sourceConnectorConfig = {
     projectSearchUrl: "https://premium.meedprojects.com/Projects?recordType=Projects&Location=4000013-4000014-4000016&ProjectFields=MEEDTitle-ProfileType-MEEDCountry-Industry-MEEDStage-LastUpdatedOnString-ProjectValue-MainContractAward-MainContractCompletion",
     envKeys: ["MEED_EXPORT_CSV_URL", "MEED_API_BASE_URL", "MEED_API_KEY", "MEED_USERNAME", "MEED_PASSWORD", "MEED_SESSION_COOKIE", "MEED_AUTH_MODE", "MEED_INGEST_TOKEN", "MEED_INGEST_ENDPOINT", "MEED_PROJECT_SEARCH_URL", "MEED_USERNAME_SELECTOR", "MEED_PASSWORD_SELECTOR", "MEED_LOGIN_BUTTON_SELECTOR"],
     supportedImportFiles: ["ProjectListingExport.xlsx", "CompanyProjectsExport.xlsx", "ProjectContactsExport.xlsx"],
-    note: "GitHub Actions每周使用Playwright登录MEED并下载Excel，再通过/api/meed-ingest写回平台。若MEED触发验证码、MFA或许可限制，采集会失败并上传截图/日志供人工处理。",
-    noteEn: "GitHub Actions uses Playwright weekly to log in to MEED, download Excel, and sync back through /api/meed-ingest. If CAPTCHA, MFA or licensing restrictions are triggered, the run fails with screenshots/logs for manual handling.",
+    note: "GitHub Actions 每天使用 Playwright 登录 MEED 并下载 Excel，再通过/api/meed-ingest写回平台。若MEED触发验证码、MFA或许可限制，采集会失败并上传截图/日志供人工处理。",
+    noteEn: "GitHub Actions uses Playwright daily to log in to MEED, download Excel, and sync back through /api/meed-ingest. If CAPTCHA, MFA or licensing restrictions are triggered, the run fails with screenshots/logs for manual handling.",
   },
   githubActionsCollector: {
     status: "已创建工作流",
     statusEn: "Workflow created",
-    workflow: ".github/workflows/meed-weekly-ingest.yml",
-    schedule: "每周一 07:20 Baghdad",
-    scheduleEn: "Every Monday 07:20 Baghdad",
+    workflow: "MEED Daily Ingest",
+    ...collectionSchedule,
     ingestApi: "/api/meed-ingest",
     script: "scripts/meed-github-ingest.mjs",
     requiredSecrets: ["MEED_USERNAME", "MEED_PASSWORD", "MEED_INGEST_TOKEN", "MEED_INGEST_ENDPOINT"],
@@ -1123,9 +1123,8 @@ export const sourceConnectorConfig = {
   telegramTenderRadar: {
     status: "已创建日扫工作流",
     statusEn: "Daily workflow created",
-    workflow: ".github/workflows/telegram-tender-radar.yml",
-    schedule: "每日 08:10 Baghdad",
-    scheduleEn: "Daily 08:10 Baghdad",
+    workflow: "Telegram Tender Radar",
+    ...collectionSchedule,
     ingestApi: "/api/telegram-ingest",
     script: "scripts/telegram-tender-ingest.mjs",
     channels: ["inainaiq", "IraqiPMOEng", "rudawdigital", "Petranews", "royatv", "AlMamlakaTV", "MTVLebanonNews", "LBCI_NEWS", "Aljadeedtelegram"],
@@ -1243,9 +1242,9 @@ export const opportunityRadarLayers = [
 
 export const sourceScanCadencePlan = [
   { cadence: "每2小时", cadenceEn: "Every 2 hours", sources: "Lebanon PPA / NEPCO / CDR", reason: "结构化程度高，能及时抓到截止日、延期和合同动作", reasonEn: "Highly structured sources; fast detection of deadlines, extensions and contract actions" },
-  { cadence: "每日3—4次", cadenceEn: "3–4 times daily", sources: "JONEPS / ITP / 伊拉克部委", reason: "动态系统和分散站点漏标风险高，需要高频补漏", reasonEn: "Dynamic systems and fragmented sites have higher missed-bid risk and need frequent gap checks" },
-  { cadence: "每日", cadenceEn: "Daily", sources: "Telegram Tender Radar", reason: "用于捕捉公开频道里的招标、授标、延期和澄清公告，再回链MEED/官方招标源验证", reasonEn: "Captures tender, award, extension and clarification notices from public channels before validation against MEED/official tender sources" },
-  { cadence: "每周", cadenceEn: "Weekly", sources: "MEED / World Bank / EBRD / EU / GIZ / dgMarket", reason: "用于生命周期、资金路径、融资项目和跨源验证", reasonEn: "Lifecycle, funding route, financed projects and cross-source validation" },
+  { cadence: "每日3—4次", cadenceEn: "3–4 times daily", sources: "JONEPS / ITP", reason: "动态系统和分散站点漏标风险高，需要高频补漏", reasonEn: "Dynamic systems and fragmented sites have higher missed-bid risk and need frequent gap checks" },
+  { cadence: collectionSchedule.schedule, cadenceEn: collectionSchedule.scheduleEn, sources: "MEED Projects / Telegram Tender Radar / Iraq Government", reason: "同步项目进展、公开频道招标线索和伊拉克政府采购公告", reasonEn: "Collect project updates, public tender signals and Iraqi government notices" },
+  { cadence: "每周", cadenceEn: "Weekly", sources: "World Bank / EBRD / EU / GIZ / dgMarket", reason: "用于生命周期、资金路径、融资项目和跨源验证", reasonEn: "Lifecycle, funding route, financed projects and cross-source validation" },
   { cadence: "实时/人工", cadenceEn: "Real-time/manual", sources: "伙伴报备 / 邮件回执 / Google Sheet", reason: "补真实联系人、客户关系、伙伴能力和销售动作", reasonEn: "Enrich real contacts, customer access, partner capability and sales actions" },
 ];
 
@@ -1258,7 +1257,7 @@ export const sourceKeywordLibrary = {
 };
 
 export const enrichmentSourcePlaybook = [
-  { layer: "项目发现", source: "MEED Projects", country: "三国", fields: "项目生命周期、项目额、业主/顾问/EPC角色链、联系人电话", cadence: "每周/手工导出", use: "发现大项目和提前培育窗口" },
+  { layer: "项目发现", source: "MEED Projects", country: "三国", fields: "项目生命周期、项目额、业主/顾问/EPC角色链、联系人电话", cadence: collectionSchedule.schedule, use: "发现大项目和提前培育窗口" },
   { layer: "真实招标", source: "Iraq ITP / Jordan JONEPS / Lebanon PPA", country: "三国", fields: "采购编号、截标日期、采购单位、文件下载、澄清、延期、授标", cadence: "每日", use: "确认是否可投、是否需要伙伴快速响应" },
   { layer: "行业业主", source: "Oil / Electricity / MEMR / SRC / SOMO / CDR", country: "三国", fields: "行业专项招标、技术范围、联系人、标书费、保证金", cadence: "每日-每周", use: "补油气、电力、交通、水务等垂直行业线索" },
   { layer: "运营商/ISP", source: "Ogero / Touch / Alfa / MPT / Lebanon PPA buyer pages", country: "黎巴嫩", fields: "固网ISP、移动网络、光纤接入、传输、CPE/ONT、云资源、网络维护、数据中心", cadence: "每日-每周", use: "捕捉Ogero等运营商CT/IT扩容、设备替换、云化与运维机会" },

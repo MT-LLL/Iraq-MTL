@@ -1,3 +1,5 @@
+import { nextCollectionAt } from "../collection-schedule";
+
 // The run ID is a transaction key shared by the collector and all of its retries.
 type Source = "github_actions" | "github_actions_telegram" | "github_actions_iraq_government";
 type Payload = { runId?: string; records?: unknown[]; errors?: string[]; status?: string };
@@ -129,7 +131,7 @@ export async function ingest<P extends Payload>(request: Request, db: D1Database
           metadata,
           now,
           finished,
-          finished + (meed ? 7 : 1) * 86400000,
+          nextCollectionAt(finished),
         ),
       ...writes,
       db

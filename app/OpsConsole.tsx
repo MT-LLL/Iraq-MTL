@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { releaseV2, countrySourceStrategies, enrichmentFieldMatrix, enrichmentSourcePlaybook, huaweiOfficialSolutionCatalog, type IndustryDispatchOwner, marketingContentLibrary, meedAudit, meedLatestIngestion, meedLiveVerification, opportunities, opportunityRadarLayers, partnerDirectory as demoDirectory, sourceConnectorConfig, sourceCoverage, sourceKeywordLibrary, sourceScanCadencePlan, type Country, type MarketingContent, type MarketingContentType, type Opportunity, type PartnerDirectoryEntry, type Priority } from "./data";
 import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportunity, decideRegistration, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPendingRegistrations, getSourceScanRunCount, getSourceScanRuns, getLatestOpportunityRefreshAt, recordPush, respondLeadDistribution, saveOpportunityView, setOpportunityTracking, type CollaborationActivityView, type LeadDistributionView, type OpportunityTrackingView, type PendingRegistrationView, type PushJobView, type SourceScanRunView } from "./actions";
+import { collectionSchedule, formatCollectionTime } from "./collection-schedule";
 import { AccountList, AccountHistory } from "./AccountManagement";
 import { ScopeFields } from "./ScopeFields";
 import { validScope, type AccessScope } from "./access-scope";
@@ -547,7 +548,7 @@ function UpdatesView({ lang, scanRuns }: { lang: Lang; scanRuns: SourceScanRunVi
         <div>
           <span className="section-kicker">REFRESH HISTORY</span>
           <h2>{tr(lang, "刷新历史", "Refresh history")}</h2>
-          <span>{tr(lang, "保留最近 10 次刷新记录；不完整或失败的刷新会明确标记，避免误读。", "The latest 10 refresh records are retained. Incomplete or failed runs are clearly marked.")}</span>
+          <span>{tr(lang, `计划采集时间为${collectionSchedule.schedule}。以下是最近 10 次实际回传的记录。`, `Collection is scheduled daily at ${collectionSchedule.timeEn}. The latest 10 runs show actual sync times.`)}</span>
         </div>
       </div>
       {refreshRuns.length === 0
@@ -563,7 +564,7 @@ function UpdatesView({ lang, scanRuns }: { lang: Lang; scanRuns: SourceScanRunVi
               <div className="refresh-run-topline">
                 <div className="refresh-run-date">
                   <span className="refresh-run-number">{String(index + 1).padStart(2, "0")}</span>
-                  <div><strong>{run.finishedAt ? new Date(run.finishedAt).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : run.startedAt}</strong><small>{run.id}</small></div>
+                  <div><strong>{formatCollectionTime(run.finishedAt || run.startedAt, lang)}</strong><small>{run.id}</small></div>
                 </div>
                 <em className={"status " + (complete ? "active" : "review")}>{complete ? tr(lang, "已完成", "Completed") : run.status === "failed" ? tr(lang,"失败","Failed") : tr(lang,"部分完成","Partial")}</em>
               </div>
@@ -1071,7 +1072,7 @@ function ImportsView({ lang, scanRuns, onRefreshScans, onManualImport, onTemplat
     <section className="panel auto-scan-panel">
       <div className="panel-head"><div><span className="section-kicker">GITHUB ACTIONS</span>
         <h2>{tr(lang,"真实采集记录","Collection history")}</h2>
-        <span>{tr(lang,"以下仅列出采集器回传的批次。可从 GitHub Actions 手动运行采集。","Only reported collector runs appear here. Start an on-demand run in GitHub Actions.")}</span>
+        <span>{tr(lang,`MEED、Telegram 和伊拉克政府公告计划于${collectionSchedule.schedule}开始采集。下表显示实际回传时间。`,`MEED, Telegram and Iraqi government notices are scheduled for collection daily at ${collectionSchedule.timeEn}. Actual sync times appear below.`)}</span>
       </div><button onClick={onRefreshScans}>↻ {tr(lang,"刷新采集记录","Refresh results")}</button></div>
       <div className="scan-runs"><div className="scan-runs-head"><span>{tr(lang,"批次","Run")}</span><span>{tr(lang,"来源","Source")}</span>
         <span>{tr(lang,"状态","Status")}</span><span>{tr(lang,"结果","Result")}</span><span>{tr(lang,"时间","Time")}</span></div>
@@ -1082,7 +1083,7 @@ function ImportsView({ lang, scanRuns, onRefreshScans, onManualImport, onTemplat
             run.newLeadCount===0?tr(lang,"完成，无新增","Complete, no additions"):tr(lang,"完成","Completed"):
             run.status==="failed"?tr(lang,"失败","Failed"):tr(lang,"部分完成","Partial")}</em></span>
           <span>{run.newLeadCount} {tr(lang,"新增","new")} · {run.updatedLeadCount} {tr(lang,"更新","updated")}</span>
-          <span>{new Date(run.startedAt).toLocaleString()}</span>
+          <span>{formatCollectionTime(run.finishedAt || run.startedAt, lang)}</span>
         </div>) : <div className="empty-state compact">{tr(lang,"尚无已回传的采集记录","No collection results reported yet")}</div>}
       </div>
       <div className="scan-flow">
@@ -2265,7 +2266,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialPsmDi
     </button>;
   };
   const opportunityRefreshDate = latestRefreshAt
-    ? new Intl.DateTimeFormat(lang === "zh" ? "zh-CN" : "en-GB", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Baghdad" }).format(new Date(latestRefreshAt))
+    ? formatCollectionTime(latestRefreshAt, lang)
     : tr(lang, "暂无记录", "No record");
 
   const sidebarLabel = sidebarCollapsed ? tr(lang,"展开侧栏","Show sidebar") : tr(lang,"收起侧栏","Hide sidebar");
@@ -2295,7 +2296,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialPsmDi
             <path d={sidebarCollapsed ? "m14 9 3 3-3 3" : "m17 9-3 3 3 3"} />
           </svg>
         </button>
-        <button className="mobile-menu" aria-label={tr(lang,"导航菜单","Navigation menu")} aria-controls="navigation" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}>☰</button><div className="breadcrumb"><span>{tr(lang,"Levant 区域","Levant Region")}</span><b>/</b><strong>{lang==='zh'?navItems.find(n=>n.id===view)?.zh:navItems.find(n=>n.id===view)?.en}</strong></div><div className="opportunity-refresh-date" title={tr(lang,"最近一次成功的 MEED 线索同步日期","Date of the latest successful MEED lead sync")}><span className="refresh-date-dot" aria-hidden="true"/><span>{tr(lang,"最新线索更新","Latest lead refresh")}</span><strong>{opportunityRefreshDate}</strong></div><div className="top-actions"><div className="global-search"><span>⌕</span><input aria-label={tr(lang,"全局搜索","Global search")} placeholder={tr(lang,"搜索项目、客户或伙伴","Search projects, customers or partners")} value={search} onChange={e=>setSearch(e.target.value)}/><kbd>⌘ K</kbd></div><GuideLink lang={lang}/><ReadingToggle lang={lang}/><button className="notification">◦<i></i></button><button className="language" aria-label={tr(lang,"切换为英文","Switch to Chinese")} onClick={()=>setLang(lang==='zh'?'en':'zh')}>{lang==='zh'?'中 / EN':'EN / 中'}</button></div></header>
+        <button className="mobile-menu" aria-label={tr(lang,"导航菜单","Navigation menu")} aria-controls="navigation" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}>☰</button><div className="breadcrumb"><span>{tr(lang,"Levant 区域","Levant Region")}</span><b>/</b><strong>{lang==='zh'?navItems.find(n=>n.id===view)?.zh:navItems.find(n=>n.id===view)?.en}</strong></div><div className="opportunity-refresh-date" title={tr(lang,"最近一次成功同步的时间（巴格达时间）","Last successful sync in Baghdad time")}><span className="refresh-date-dot" aria-hidden="true"/><span>{tr(lang,"最近同步","Last sync")}</span><strong>{opportunityRefreshDate}</strong></div><div className="top-actions"><div className="global-search"><span>⌕</span><input aria-label={tr(lang,"全局搜索","Global search")} placeholder={tr(lang,"搜索项目、客户或伙伴","Search projects, customers or partners")} value={search} onChange={e=>setSearch(e.target.value)}/><kbd>⌘ K</kbd></div><GuideLink lang={lang}/><ReadingToggle lang={lang}/><button className="notification">◦<i></i></button><button className="language" aria-label={tr(lang,"切换为英文","Switch to Chinese")} onClick={()=>setLang(lang==='zh'?'en':'zh')}>{lang==='zh'?'中 / EN':'EN / 中'}</button></div></header>
       <div className="content">
         {missingSections.length > 0 && <div role="alert" className="delivery-notice pending">
           <span>{tr(lang,"部分数据未能加载，相关统计可能不完整。","Some data could not load. Totals may be incomplete.")}

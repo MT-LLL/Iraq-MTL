@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCollectionTime } from "./collection-schedule";
 import { useAccessRefresh } from "./useAccessRefresh";
 import { GuideLink } from "./GuideLink";
 import { useInterfaceLanguage } from "./InterfaceLanguage";
@@ -54,13 +55,13 @@ export function PartnerPortal({ profile, items, latestOpportunityRefreshAt }: { 
   const selected = items.find(item => item.id === selectedId) ?? filtered[0] ?? items[0];
   const t = (zh: string, en: string) => lang === "zh" ? zh : en;
   const opportunityRefreshDate = latestOpportunityRefreshAt
-    ? new Intl.DateTimeFormat(lang === "zh" ? "zh-CN" : "en-GB", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Baghdad" }).format(new Date(latestOpportunityRefreshAt))
+    ? formatCollectionTime(latestOpportunityRefreshAt, lang)
     : t("暂无记录", "No record");
 
   return <div className="partner-portal-shell">
     <header className="partner-portal-topbar">
       <div className="partner-portal-brand"><span>MT</span><div><strong>{t("伊拉克代表处面向伙伴MTL营销作战平台","Iraq Partner MTL Marketing War-room")}</strong><small>PARTNER COLLABORATION PORTAL</small></div></div>
-      <div className="opportunity-refresh-date partner-refresh-date" title={t("最近一次成功的 MEED 线索同步日期","Date of the latest successful MEED lead sync")}><span className="refresh-date-dot" aria-hidden="true"/><span>{t("最新线索更新","Latest lead refresh")}</span><strong>{opportunityRefreshDate}</strong></div>
+      <div className="opportunity-refresh-date partner-refresh-date" title={t("最近一次成功同步的时间（巴格达时间）","Last successful sync in Baghdad time")}><span className="refresh-date-dot" aria-hidden="true"/><span>{t("最近同步","Last sync")}</span><strong>{opportunityRefreshDate}</strong></div>
       <div className="partner-portal-user"><div><strong>{profile.name}</strong><small>{profile.organization} · {t("已批准伙伴","Approved partner")}</small></div><GuideLink lang={lang}/><ReadingToggle lang={lang}/><button onClick={() => setLang(lang === "zh" ? "en" : "zh")}>{lang === "zh" ? "中 / EN" : "EN / 中"}</button><LogoutButton lang={lang}/></div>
     </header>
     <main className="partner-portal-main">

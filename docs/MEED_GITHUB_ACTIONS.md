@@ -1,6 +1,6 @@
 # MEED GitHub Actions 自动采集配置
 
-这个工作流用于每周自动登录 MEED Projects，下载当前保存筛选页的 Excel 项目清单，解析后同步到平台 `/api/meed-ingest`。
+这个工作流用于每天自动登录 MEED Projects，下载当前保存筛选页的 Excel 项目清单，解析后同步到平台 `/api/meed-ingest`。
 
 ## 1. Cloudflare Worker Secret
 
@@ -53,17 +53,9 @@ MEED_LOGIN_BUTTON_SELECTOR=
 
 ## 3. 运行方式
 
-工作流文件：
+工作流名称为 `MEED Daily Ingest`。沿用原路径 `.github/workflows/meed-weekly-ingest.yml`，保留已有的手动触发链接和运行历史。
 
-```text
-.github/workflows/meed-weekly-ingest.yml
-```
-
-默认计划：
-
-```text
-每周一 07:20 Baghdad
-```
+每天 08:30（巴格达时间，UTC+3）计划启动一次，对应 GitHub Actions 的 `30 5 * * *`（UTC 05:30）。排队、登录和下载可能延迟实际同步，完成时间以平台采集记录为准。
 
 也可以在 GitHub Actions 页面点击 `Run workflow` 手动执行。
 

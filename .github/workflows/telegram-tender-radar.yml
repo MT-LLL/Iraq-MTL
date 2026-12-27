@@ -3,8 +3,8 @@ name: Telegram Tender Radar
 on:
   workflow_dispatch:
   schedule:
-    # Every day 05:10 UTC / 08:10 Baghdad.
-    - cron: "10 5 * * *"
+    # Daily at 08:30 Baghdad (05:30 UTC).
+    - cron: "30 5 * * *"
 
 concurrency:
   group: telegram-tender-radar

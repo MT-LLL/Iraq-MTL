@@ -1,10 +1,10 @@
-name: MEED Weekly Ingest
+name: MEED Daily Ingest
 
 on:
   workflow_dispatch:
   schedule:
-    # Every Monday 04:20 UTC / 07:20 Baghdad.
-    - cron: "20 4 * * 1"
+    # Daily at 08:30 Baghdad (05:30 UTC).
+    - cron: "30 5 * * *"
 
 concurrency:
   group: meed-weekly-ingest

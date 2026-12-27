@@ -406,15 +406,20 @@ test("partner collaboration links real receipts to the lock register without rec
   assert.match(ledger, /savePartnerLock/);
 });
 
-test("scheduled collection runs through the three collectors, not mock Worker events", async () => {
+test("each opportunity collector runs once daily at 08:30 Baghdad while reports stay weekly", async () => {
   for (const name of ["meed-weekly-ingest","telegram-tender-radar","iraq-government-ingest"]) {
     const workflow = await read("../.github/workflows/" + name + ".yml");
     assert.match(workflow, /workflow_dispatch/);
-    assert.match(workflow, /cron:/);
+    const schedules = [...workflow.matchAll(/^ *- +cron: +(.+)$/gm)].map((match) => match[1].trim());
+    assert.match(workflow, /^  schedule:$/m);
+    assert.deepEqual(schedules, ['"30 5 * * *"'], name);
+    assert.doesNotMatch(workflow, /timezone:/);
+    assert.match(workflow, /cancel-in-progress: false/);
   }
   const worker = await read("../worker/index.ts");
   const actions = await read("../app/actions.ts");
   assert.match(worker, /recordScheduledWeeklyReports/);
+  assert.match(await read("../wrangler.toml"), /crons = \["0 4 \* \* 1"\]/);
   assert.doesNotMatch(worker, /recordScheduledSourceScan|INSERT INTO source_scan_runs/);
   assert.doesNotMatch(actions, /runWeeklySourceScan|insert\(sourceScanRuns\)/);
   assert.match(await read("../app/OpsConsole.tsx"), /Refresh results/);
@@ -433,9 +438,8 @@ test("wires GitHub Actions MEED web-login ingestion into the platform", async ()
     read("../app/globals.css"),
   ]);
 
-  assert.match(workflow, /MEED Weekly Ingest/);
+  assert.match(workflow, /MEED Daily Ingest/);
   assert.match(workflow, /workflow_dispatch/);
-  assert.match(workflow, /20 4 \* \* 1/);
   assert.match(workflow, /MEED_USERNAME: \$\{\{ secrets\.MEED_USERNAME \}\}/);
   assert.match(workflow, /MEED_PASSWORD: \$\{\{ secrets\.MEED_PASSWORD \}\}/);
   assert.match(workflow, /MEED_INGEST_TOKEN: \$\{\{ secrets\.MEED_INGEST_TOKEN \}\}/);
