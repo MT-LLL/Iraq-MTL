@@ -97,7 +97,7 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
           <section style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 18, padding: "24px 26px", marginBottom: 16 }}><div style={{ color: "#0b837c", fontSize: "var(--text-copy)", fontWeight: 800, letterSpacing: 1 }}>{tr(lang,"03 · 项目背景","03 · PROJECT BACKGROUND")}</div><p style={{ ...textStyle, margin: "14px 0 0" }}>{item.summary}</p></section>
           <section style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 18, padding: "24px 26px" }}><div style={{ color: "#0b837c", fontSize: "var(--text-copy)", fontWeight: 800, letterSpacing: 1 }}>{tr(lang,"04 · 项目里程碑与进展","04 · MILESTONES & UPDATES")}</div>
             <p style={{ ...textStyle, marginTop: 18 }}>{milestones || item.deadline}</p>
-            <LeadNewsPanel id={original.id} key={original.id} view="updates" lang={lang}
+            <LeadNewsPanel id={original.id} key={original.id} view="both" lang={lang}
               initial={{latestNews:original.latestNews,newsAndUpdates:original.newsAndUpdates}}/>
           </section>
           <section style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 18, padding: "24px 26px", marginTop: 16 }}>

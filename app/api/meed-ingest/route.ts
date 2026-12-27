@@ -13,6 +13,7 @@ type MeedRecord = {
   projectScope?: string;
   keyProjectMilestones?: string;
   newsAndUpdates?: string;
+  newsOrigin?: "overview" | "spreadsheet";
   latestNews?: string;
   country?: string;
   city?: string;
@@ -42,7 +43,7 @@ type MeedRecord = {
   }>;
 };
 
-type NewsRefresh = Pick<MeedRecord, "country" | "meedId" | "latestNews" | "newsAndUpdates">;
+type NewsRefresh = Pick<MeedRecord, "country" | "meedId" | "latestNews" | "newsAndUpdates" | "newsOrigin">;
 
 // Refresh only real MEED rows outside the primary import. No inserts, changes
 // to review state, contacts, scores or new-lead dates are allowed here.

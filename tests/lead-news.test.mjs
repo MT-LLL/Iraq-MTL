@@ -107,7 +107,10 @@ test("a news worksheet cannot replace the project table or attach news by title 
   assert.equal(records[0].newsAndUpdates, "Headline — Detailed body");
   assert.equal(records[1].newsAndUpdates, "");
   records[1].latestNews = "No reliable project ID";
-  assert.deepEqual(newsRefresh(records, []).map((row) => row.meedId), ["100"]);
+  assert.deepEqual(
+    newsRefresh(records, []).map((row) => row.meedId),
+    ["100"],
+  );
 });
 
 const lead = { meedId: "10", country: "Iraq", title: "Project", stage: "Design", updatedOn: "2026-12-03" };
@@ -205,22 +208,24 @@ test("personal news reads recheck identity, country, sector and assignment on ev
   assert.equal(await actions.getLeadNews(id), null);
 });
 
-test("the radar and standalone detail show actual source news, escape markup and label any fallback", async (t) => {
+test("the two radar tabs keep source fields separate and the full detail combines them safely", async (t) => {
   const { load, send } = setup(t);
   const { LeadNewsPanel } = load("./app/LeadNewsPanel");
   const render = (initial, view = "updates", lang = "en") =>
     renderToStaticMarkup(createElement(LeadNewsPanel, { id, initial, view, lang }));
-  assert.match(render({ latestNews: "Source bulletin" }), /Source bulletin/);
-  assert.match(render({ newsAndUpdates: "Earlier report" }, "latest"), /no separate latest report/);
-  assert.match(render({ newsAndUpdates: "Earlier report" }, "latest"), /Earlier report/);
+  assert.doesNotMatch(render({ latestNews: "Source bulletin" }), /Source bulletin/);
+  assert.match(render({ latestNews: "Source bulletin" }, "latest"), /Source bulletin/);
+  assert.match(render({ newsAndUpdates: "Earlier report" }, "latest"), /No separate latest report/);
+  assert.doesNotMatch(render({ newsAndUpdates: "Earlier report" }, "latest"), /Earlier report/);
   assert.match(render({ latestNews: "-" }), /No news or updates/);
-  assert.match(render({}, "latest", "zh"), /暂无|暂未提供/);
+  assert.match(render({}, "latest", "zh"), /暂无|暂未同步/);
   const both = { latestNews: "Fresh report", newsAndUpdates: "Fresh report\n\nOlder text <script>" };
   const html = render(both);
   assert.equal(html.match(/Fresh report/g).length, 1);
   assert.match(html, /Older text &lt;script&gt;/);
   assert.doesNotMatch(render(both, "latest"), /Older text/);
   await send([{ ...lead, ...both }]);
+  assert.deepEqual(await load("./app/actions").getLeadNews(id), both);
   const Page = load("./app/opportunity-detail/page").default;
   const detail = renderToStaticMarkup(await Page({ searchParams: { id, lang: "en" } }));
   assert.match(detail, /Fresh report/);

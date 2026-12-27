@@ -83,53 +83,6 @@ export async function readOverview(page, id) {
   };
 }
 
-export async function verifyOverview(browser, records, verificationId) {
-  const page = await browser.contexts()[0].newPage();
-  const matched = records.find((r) => r.newProjectId === verificationId);
-  if (verificationId) console.log("MEED sample in export", Boolean(matched));
-  const samples = verificationId
-    ? [matched ?? { newProjectId: verificationId }]
-    : [...new Set([records.at(-1), records[0], records.find((r) => !r.latestNews)].filter(Boolean))];
-  for (const record of samples) {
-    const result = await readOverview(page, record.newProjectId);
-    if (result.error) {
-      console.log("MEED overview unavailable", result.error);
-      throw new Error("Missing project news sections");
-    }
-    const { newsAndUpdates, latestNews } = result;
-    const sheet = record.latestNews?.trim();
-    const check = await page.evaluate(() => {
-      const rows = [...document.querySelectorAll("#MAP table tbody tr")];
-      const articles = [...document.querySelectorAll("#LatestNews p")];
-      return {
-        rows: rows.length,
-        firstRowCells: rows[0] ? [...rows[0].cells].map((c) => c.textContent.trim().length) : [],
-        articles: articles.length,
-        headings: articles.filter((p) => p.querySelector("b a")).length,
-        hasMore: [...document.querySelectorAll("#MAP a,#LatestNews a,#MAP button,#LatestNews button")].some((e) =>
-          /^(?:show more|view more|load more|next|older)$/i.test(e.textContent.trim()),
-        ),
-      };
-    });
-    console.log(
-      "MEED verification",
-      JSON.stringify({
-        ...check,
-        sheetLength: sheet?.length ?? 0,
-        hasUpdates: result.hasUpdates,
-        hasLatest: result.hasLatest,
-        updates: newsAndUpdates ? newsAndUpdates.split("\n\n").length : 0,
-        updateChars: newsAndUpdates.length,
-        news: latestNews ? latestNews.split("\n\n").length : 0,
-        newsChars: latestNews.length,
-        sheetInUpdates: !!sheet && newsAndUpdates.includes(sheet),
-        sheetInNews: !!sheet && latestNews.includes(sheet),
-      }),
-    );
-  }
-  await page.close();
-}
-
 // Read project details using the existing authorized session. Cover projects
 // outside the promotion window too. They can update existing leads only.
 export async function collectOverviewNews(records, read, { budgetMs = 12 * 60 * 1000, concurrency = 2 } = {}) {

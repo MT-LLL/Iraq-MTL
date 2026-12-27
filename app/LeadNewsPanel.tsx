@@ -9,7 +9,7 @@ type Props = {
   id: string;
   initial: LeadNews;
   lang: Lang;
-  view: "latest" | "updates";
+  view: "latest" | "updates" | "both";
   live?: boolean;
 };
 
@@ -57,7 +57,15 @@ export function LeadNewsPanel({ id, initial, lang, view, live = true }: Props) {
   const data = current ? current.news : initial;
   const latest = newsItems(data?.latestNews);
   const updates = newsItems(data?.newsAndUpdates);
-  const display = view === "latest" && latest.length ? latest : newsItems(data?.latestNews, data?.newsAndUpdates);
+  const display =
+    view === "latest" ? latest : view === "updates" ? updates : newsItems(data?.latestNews, data?.newsAndUpdates);
+  const latestCount = view === "updates" ? 0 : latest.length;
+  const empty =
+    view === "latest" && updates.length
+      ? t("暂无单独的最新新闻，请查看「新闻与进展更新」。", "No separate latest report. See News and updates.")
+      : view === "updates" && latest.length
+        ? t("暂未同步到进展记录，请查看「最新新闻」。", "No updates synced yet. See Latest news.")
+        : t("暂未同步到这条线索的新闻或进展。", "No news or updates have been synced for this lead yet.");
   const title = view === "latest" ? t("最新新闻", "Latest news") : t("新闻与进展更新", "News and updates");
   return (
     <section className="lead-news" aria-label={title}>
@@ -75,44 +83,19 @@ export function LeadNewsPanel({ id, initial, lang, view, live = true }: Props) {
           {t("线索不存在或访问权限已变更。", "This lead is unavailable or your access has changed.")}
         </p>
       ) : !display.length ? (
-        <p className="lead-news-empty">
-          {busy
-            ? t("正在检查新闻…", "Checking for news…")
-            : t(
-                "来源暂未提供这条线索的新闻或进展。",
-                "No news or updates are available for this lead from the source.",
-              )}
-        </p>
+        <p className="lead-news-empty">{busy ? t("正在检查新闻…", "Checking for news…") : empty}</p>
       ) : (
-        <>
-          {view === "latest" && !latest.length && (
-            <p>
-              {t(
-                "来源没有单列最新新闻，以下为已有的进展记录。",
-                "The source has no separate latest report. Available updates are shown below.",
-              )}
-            </p>
-          )}
-          <ol>
-            {display.map((entry, i) => (
-              <li key={i} data-latest={i < latest.length}>
-                <strong>
-                  {id.startsWith("MEED-") ? "MEED · " : ""}
-                  {i < latest.length ? t("最新新闻", "Latest news") : t("进展记录", "Project update")}
-                </strong>
-                <p dir="auto">{localText(lang, entry, untranslated)}</p>
-              </li>
-            ))}
-          </ol>
-          {view === "updates" && !updates.length && (
-            <small>
-              {t(
-                "目前仅有最新新闻，后续内容变化会保留在这里。",
-                "Only the latest news is available. Earlier reports will appear here as the news changes.",
-              )}
-            </small>
-          )}
-        </>
+        <ol>
+          {display.map((entry, i) => (
+            <li key={i} data-latest={i < latestCount}>
+              <strong>
+                {id.startsWith("MEED-") ? "MEED · " : ""}
+                {i < latestCount ? t("最新新闻", "Latest news") : t("进展记录", "Project update")}
+              </strong>
+              <p dir="auto">{localText(lang, entry, untranslated)}</p>
+            </li>
+          ))}
+        </ol>
       )}
       {live && current?.news && (
         <small>
