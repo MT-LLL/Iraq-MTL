@@ -2,7 +2,7 @@ import { nextCollectionAt } from "../collection-schedule";
 
 // The run ID is a transaction key shared by the collector and all of its retries.
 type Source = "github_actions" | "github_actions_telegram" | "github_actions_iraq_government";
-type Payload = { runId?: string; records?: unknown[]; errors?: string[]; status?: string };
+type Payload = { newsRefresh?: unknown[]; runId?: string; records?: unknown[]; errors?: string[]; status?: string };
 export type Run = {
   id: string;
   now: number;
@@ -59,6 +59,20 @@ export async function ingest<P extends Payload>(request: Request, db: D1Database
     return error("INVALID_PAYLOAD", 400);
   if (payload.records.length > collector.limit) return error("TOO_MANY_RECORDS", 413);
   if (!payload.records.every((row) => validRecord(row, collector.source))) return error("INVALID_RECORD", 400);
+
+  if (payload.newsRefresh !== undefined) {
+    if (collector.source !== "github_actions" || !Array.isArray(payload.newsRefresh) ||
+        (payload.status === "failed" && payload.newsRefresh.length)) return error("INVALID_PAYLOAD", 400);
+    if (payload.newsRefresh.length > 3000) return error("TOO_MANY_RECORDS", 413);
+    if (!payload.newsRefresh.every((row) =>
+      object(row) && typeof row.meedId === "string" && row.meedId.trim() && row.meedId.length <= 160 &&
+      typeof row.country === "string" && row.country.trim() &&
+      [row.latestNews, row.newsAndUpdates].every((value) =>
+        value == null || (typeof value === "string" && value.length <= 12000),
+      ),
+    ))
+      return error("INVALID_RECORD", 400);
+  }
 
   const now = Date.now();
   const id = payload.runId?.trim() || collector.prefix + "-" + crypto.randomUUID();

@@ -1,4 +1,5 @@
 import { ingest, existingOpportunities, type Run } from "../ingest-run";
+import { mergeLeadNews, newsItems } from "../../lead-news";
 import { savedRanking } from "../../saved-ranking";
 import { env } from "cloudflare:workers";
 import { scoreOpportunity } from "../../opportunity-scoring";
@@ -41,6 +42,54 @@ type MeedRecord = {
   }>;
 };
 
+type NewsRefresh = Pick<MeedRecord, "country" | "meedId" | "latestNews" | "newsAndUpdates">;
+
+// Refresh only real MEED rows outside the primary import. No inserts, changes
+// to review state, contacts, scores or new-lead dates are allowed here.
+async function refreshExistingNews(db: D1Database, run: Run, rows: NewsRefresh[], primaryIds: Set<string>) {
+  const byId = new Map<string, NewsRefresh>();
+  for (const row of rows) {
+    const country = normalizeCountry(row.country);
+    const meedId = safeText(row.meedId);
+    if (!country || !meedId) continue;
+    const id = `MEED-${country.code}-${meedId}`;
+    if (!primaryIds.has(id)) byId.set(id, row);
+  }
+  const changes: Array<{ id: string; title: string; changedFields: string[] }> = [];
+  if (!byId.size) return changes;
+  const existing = await db
+    .prepare(
+      `SELECT id,title,latest_news AS latestNews,news_and_updates AS newsAndUpdates
+    FROM opportunities WHERE id IN (SELECT value FROM json_each(?)) AND source_name LIKE 'MEED%'`,
+    )
+    .bind(JSON.stringify([...byId.keys()]))
+    .all<{ id: string; title: string; latestNews: string | null; newsAndUpdates: string | null }>();
+  for (const record of existing.results) {
+    const next = mergeLeadNews(record, byId.get(record.id)!);
+    const changedFields = (["latestNews", "newsAndUpdates"] as const).filter((key) => next[key] !== record[key]);
+    if (!changedFields.length) continue;
+    changes.push({ id: record.id, title: record.title, changedFields });
+    run.writes.push(
+      db
+        .prepare(
+          `UPDATE opportunities SET latest_news=?,news_and_updates=?
+      WHERE id=? AND latest_news IS ? AND news_and_updates IS ?`,
+        )
+        .bind(next.latestNews, next.newsAndUpdates, record.id, record.latestNews, record.newsAndUpdates),
+      db
+        .prepare(
+          `UPDATE source_scan_runs SET status='partial', summary='MEED news readback mismatch. Review this run.',
+        metadata=json_set(metadata,'$.readbackVerified',json('false'),'$.comparisonAvailable',json('false'),
+          '$.readbackFailureCount',json_extract(metadata,'$.readbackFailureCount')+1,
+          '$.readbackFailures[#]',json_object('id',?), '$.newlyAddedTop5',json('[]'))
+        WHERE id=? AND NOT EXISTS(SELECT 1 FROM opportunities WHERE id=? AND latest_news=? AND news_and_updates=?)`,
+        )
+        .bind(record.id, run.id, record.id, next.latestNews, next.newsAndUpdates),
+    );
+  }
+  return changes;
+}
+
 type MeedIngestPayload = {
   runId?: string;
   generatedAt?: string;
@@ -65,6 +114,7 @@ type MeedIngestPayload = {
     };
   };
   records?: MeedRecord[];
+  newsRefresh?: NewsRefresh[];
   errors?: string[];
 };
 
@@ -221,18 +271,13 @@ function mergeParentChildRecords(records: MeedRecord[]) {
       const key = contactKey(contact);
       if (key.replace(/\|/g, "")) contactsByKey.set(key, contact);
     }
-    const mergeText = (primary: unknown, secondary: "keyProjectMilestones" | "newsAndUpdates" | "latestNews") =>
-      [
-        ...new Set(
-          [primary, ...children.map((child) => child[secondary])].map((value) => safeText(value)).filter(Boolean),
-        ),
-      ].join("\n\n");
+    const milestones = [record, ...children].map((item) => safeText(item.keyProjectMilestones)).filter(Boolean);
     merged.set(id, {
       ...record,
       valueUsdM,
-      keyProjectMilestones: mergeText(record.keyProjectMilestones, "keyProjectMilestones"),
-      newsAndUpdates: mergeText(record.newsAndUpdates, "newsAndUpdates"),
-      latestNews: mergeText(record.latestNews, "latestNews"),
+      keyProjectMilestones: [...new Set(milestones)].join("\n\n"),
+      newsAndUpdates: newsItems(record.newsAndUpdates, ...children.map((child) => child.newsAndUpdates)).join("\n\n"),
+      latestNews: newsItems(record.latestNews, ...children.map((child) => child.latestNews)).join("\n\n"),
       contacts: [...contactsByKey.values()],
     });
   }
@@ -280,8 +325,10 @@ function prepareOpportunity(db: D1Database, record: MeedRecord, run: Run, previo
     .filter((value, index, values) => value && values.indexOf(value) === index)
     .join("\n\n");
   const keyProjectMilestones = safeText(record.keyProjectMilestones).slice(0, 12000);
-  const newsAndUpdates = safeText(record.newsAndUpdates).slice(0, 12000);
-  const latestNews = safeText(record.latestNews).slice(0, 12000);
+  const { newsAndUpdates, latestNews } = mergeLeadNews(
+    { latestNews: existing?.latest_news, newsAndUpdates: existing?.news_and_updates },
+    record,
+  );
   const summary = sourceDescription
     ? sourceDescription.slice(0, 6000)
     : `MEED原始导出暂未提供可用的项目背景/介绍字段。当前已核实的结构化信息：项目“${title}”，国家${country.zh}，行业${industry}，阶段${stage}。请打开原始MEED记录核验项目范围、建设目标和采购包；不得仅根据标题推测项目内容。`;
@@ -539,6 +586,16 @@ export async function POST(request: Request) {
         if ("id" in result && result.id) opportunityIds.push(result.id);
       }
 
+      // A child may already have its own lead from a run without its parent.
+      // Keep that lead current without creating it again after consolidation.
+      const extraNews = await refreshExistingNews(
+        db,
+        run,
+        [...(payload.newsRefresh ?? []), ...incomingRecords.filter((r) => r.parentMeedId && (r.latestNews || r.newsAndUpdates))],
+        new Set(opportunityIds),
+      );
+      updated += extraNews.length;
+      changedOpportunities.push(...extraNews);
       const stats = payload.stats ?? {};
       const sourceCount = 1;
       const hasErrors = Array.isArray(payload.errors) && payload.errors.length > 0;
@@ -557,6 +614,7 @@ export async function POST(request: Request) {
         updated,
         skipped,
         mergedParentChildCount,
+        newsOnlyUpdated: extraNews.length,
         readbackVerified: true,
         readbackFailureCount: 0,
         aiAnalysisDeferred: true,

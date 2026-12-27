@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { releaseV2, countrySourceStrategies, enrichmentFieldMatrix, enrichmentSourcePlaybook, huaweiOfficialSolutionCatalog, type IndustryDispatchOwner, marketingContentLibrary, meedAudit, meedLatestIngestion, meedLiveVerification, opportunities, opportunityRadarLayers, partnerDirectory as demoDirectory, sourceConnectorConfig, sourceCoverage, sourceKeywordLibrary, sourceScanCadencePlan, type Country, type MarketingContent, type MarketingContentType, type Opportunity, type PartnerDirectoryEntry, type Priority } from "./data";
 import { analyzeOpportunityWithAI, createLeadDistribution, createManualOpportunity, decideRegistration, getCollaborationActivity, getLeadDistributions, getManualOpportunities, getOpportunityTracking, getPendingRegistrations, getSourceScanRunCount, getSourceScanRuns, getLatestOpportunityRefreshAt, recordPush, respondLeadDistribution, saveOpportunityView, setOpportunityTracking, type CollaborationActivityView, type LeadDistributionView, type OpportunityTrackingView, type PendingRegistrationView, type PushJobView, type SourceScanRunView } from "./actions";
+import { LeadNewsPanel } from "./LeadNewsPanel";
 import { collectionSchedule, formatCollectionTime } from "./collection-schedule";
 import { AccountList, AccountHistory } from "./AccountManagement";
 import { ScopeFields } from "./ScopeFields";
@@ -423,17 +424,9 @@ function DetailPanel({ item: original, lang, canInternal, onShare, onDispatch, o
           ))}
         </div> : <div className="meed-intel-content missing">{tr(lang,"本次 MEED 导出尚未提供该字段。系统不会根据项目名称编造里程碑；可在后续采集包含此字段的授权记录后自动补充。","This MEED export did not provide this field. The system will not invent milestones from the project title; a later authorized export can populate it.")}</div>}
       </div>}
-      {tab === "updates" && <div {...tabPanel} className="tab-content intelligence-view">
-        <div className="section-label">{tr(lang,"新闻与进展更新","News and updates")} <span>{tr(lang,"MEED 来源字段","MEED source field")}</span></div>
-        <div className={item.newsAndUpdates ? "meed-intel-content" : "meed-intel-content missing"}>
-          {item.newsAndUpdates || tr(lang,"本次 MEED 导出尚未提供该字段。系统不会编造项目进展；可在后续采集包含此字段的授权记录后自动补充。","This MEED export did not provide this field. The system will not invent project updates; a later authorized export can populate it.")}
-        </div>
-      </div>}
-      {tab === "latest" && <div {...tabPanel} className="tab-content intelligence-view">
-        <div className="section-label">{tr(lang,"最新新闻","Latest news")} <span>{tr(lang,"MEED 来源字段","MEED source field")}</span></div>
-        <div className={item.latestNews ? "meed-intel-content" : "meed-intel-content missing"}>
-          {item.latestNews || tr(lang,"本次 MEED 导出尚未提供该字段。系统不会根据项目名称编造新闻；可在后续采集包含此字段的授权记录后自动补充。","This MEED export did not provide this field. The system will not invent news from the project title; a later authorized export can populate it.")}
-        </div>
+      {(tab === "updates" || tab === "latest") && <div {...tabPanel} className="tab-content intelligence-view">
+        <LeadNewsPanel id={original.id} view={tab} lang={lang} live={canInternal}
+          initial={{latestNews:original.latestNews,newsAndUpdates:original.newsAndUpdates}}/>
       </div>}
       <div className="detail-footer">
         {canInternal && <>
