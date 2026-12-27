@@ -48,7 +48,9 @@ test("command dashboard keeps solution fit and live feed language-isolated", asy
   assert.match(consoleSource, /Healthcare \/ Finance/);
   assert.match(consoleSource, /Collaboration feed/);
   assert.match(consoleSource, /Partner receipts/);
-  assert.match(consoleSource, /item\.action\.replace/);
+  assert.match(consoleSource, /item\.action\s*\.replace/);
+  assert.match(consoleSource, /updated the PSM directory/);
+  assert.match(consoleSource, /converted a lead to ePlus/);
   assert.match(consoleSource, /new Date\(item\.time\)/);
   assert.doesNotMatch(consoleSource, /<h2>行业 × 方案热度<\/h2>/);
   assert.doesNotMatch(consoleSource, /<h2>协同动态<\/h2>/);
