@@ -833,7 +833,8 @@ async function main() {
       source: "MEED Projects GitHub Actions",
       searchUrl: projectSearchUrl,
       contactSearchUrl: contactSearchUrl || null,
-      status: (contactStats.enabled && contactStats.warning) || milestoneStats.warning ? "partial" : "completed",
+      status: (contactStats.enabled && contactStats.warning) || milestoneStats.warning ||
+        news.overview.failed || news.overview.remaining || news.overview.skipped ? "partial" : "completed",
       stats: { ...statsFrom(records, promoted), milestones: milestoneStats, contacts: contactStats, news },
       records: promoted,
       newsRefresh: newsRefresh(records, promoted),

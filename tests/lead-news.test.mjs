@@ -339,3 +339,42 @@ test("overview reads reject sign-in walls and wrong projects before inspecting t
   assert.equal(news.newsAndUpdates, "X\n\nY");
   assert.equal(news.latestNews, "A\n\nB");
 });
+
+test("the daily budget covers a full export at the observed rate of 257 projects per 12 minutes", async (t) => {
+  const rows = Array.from({ length: 367 }, (_, index) => ({
+    newProjectId: String(index + 1),
+    meedId: String(index + 1),
+    country: "Iraq",
+  }));
+  let elapsed = 0;
+  t.mock.method(Date, "now", () => elapsed);
+  const stats = await collectOverviewNews(rows, async () => {
+    elapsed += 3000; // Aggregate elapsed time per row across two pages.
+    return { newsAndUpdates: "Project update" };
+  });
+  assert.equal(stats.checked, rows.length);
+  assert.equal(stats.remaining, 0);
+  assert.equal(stats.stop, "");
+});
+
+test("completed sections do not wait for assets, but a late article still gets collected", async () => {
+  let loads = 0;
+  let ready = true;
+  const page = {
+    goto: async () => ({ status: () => 200, ok: () => true }),
+    url: () => overviewUrl(80),
+    waitForFunction: async () => {},
+    async waitForLoadState() {
+      loads++;
+      ready = true;
+    },
+    evaluate: async () => ({
+      hasUpdates: true, hasLatest: ready, newsAndUpdates: ["Timeline"], latestNews: ready ? ["Story"] : [],
+    }),
+  };
+  assert.equal((await readOverview(page, "80")).latestNews, "Story");
+  assert.equal(loads, 0);
+  ready = false;
+  assert.equal((await readOverview(page, "80")).latestNews, "Story");
+  assert.equal(loads, 1);
+});
