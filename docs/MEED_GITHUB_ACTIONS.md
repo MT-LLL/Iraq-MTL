@@ -83,18 +83,11 @@ MEED_LOGIN_BUTTON_SELECTOR=
 
 ## 4. 输出和失败处理
 
-成功时：
+公开仓库的采集任务只在运行期间使用原始文件。Excel、解析快照、失败截图和失败 JSON 仅在私有仓库的 main 分支执行生产采集时才会上传到 GitHub Actions。采集统计仍可在任务日志和平台的采集记录中查看。
 
-- 下载的 MEED Excel 会作为 GitHub Artifact 保存；
+- 采集成功后，平台会新增一条 `source_scan_runs` 记录，将符合条件的项目写入线索池，等待人工复核。
 - `meed-ingest-payload.json` 保存工作簿的解析快照和详情采集统计。项目页新增的新闻正文仅发送到已授权的平台接口，不写入该快照。
-- 平台会新增一条 `source_scan_runs` 记录；
-- 符合条件的项目会写入机会池，等待人工复核。
-
-失败时：
-
-- 平台会记录失败扫描批次；
-- GitHub Artifact 会保留 `meed-failure.png` 和失败 JSON；
-- 常见原因是 MEED 验证码、MFA、密码过期、账号风控或下载按钮文案变化。
+- 采集失败时，请查看平台的失败扫描批次，检查 MEED 验证码、MFA、密码有效期、账号风控和下载按钮文案。私有仓库还可查看 `meed-failure.png` 和失败 JSON。
 
 ## 5. 合规提醒
 
