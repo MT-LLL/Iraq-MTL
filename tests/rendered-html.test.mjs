@@ -41,7 +41,7 @@ test("command dashboard keeps solution fit and live feed language-isolated", asy
     read("../app/localization.ts"),
   ]);
 
-  assert.match(consoleSource, /Opportunity distribution by sector/);
+  assert.match(consoleSource, /Lead distribution by sector/);
   assert.match(consoleSource, /Government \/ Digital Government/);
   assert.match(consoleSource, /Oil & Gas \/ Petrochemicals/);
   assert.match(consoleSource, /Power \/ New Energy/);
@@ -70,7 +70,7 @@ test("adds issue-by-issue release notes for every data refresh", async () => {
   assert.match(consoleSource, /en: "Release Notes"/);
   assert.match(consoleSource, /function UpdatesView/);
   assert.match(consoleSource, /refreshRuns\.map/);
-  assert.match(consoleSource, /Opportunity Refresh Digest/);
+  assert.match(consoleSource, /Lead Refresh Digest/);
   assert.match(consoleSource, /run\.newLeadCount/);
   assert.match(consoleSource, /run\.updatedLeadCount/);
   assert.match(dataSource, /export type ReleaseUpdate/);
@@ -157,9 +157,9 @@ test("supports audited email delivery without a separate navigation tab", async 
   assert.match(consoleSource, /EMAIL PUSH CENTER/);
   assert.match(consoleSource, /sendEmailPackage/);
   assert.match(consoleSource, /channel: "email"/);
-  assert.match(consoleSource, /选择全量机会点/);
-  assert.match(consoleSource, /Select all opportunities/);
-  assert.match(consoleSource, /All opportunities are selected by default/);
+  assert.match(consoleSource, /选择全量线索/);
+  assert.match(consoleSource, /Select all leads/);
+  assert.match(consoleSource, /All leads are selected by default/);
   assert.match(consoleSource, /opportunityDetails\(original, lang\)/);
   assert.match(localization, /localText\(lang, action\.horizon, "Timing to be confirmed"\)/);
   assert.match(localization, /localText\(lang, action\.text, "Action to be verified"\)/);
@@ -519,7 +519,7 @@ test("ingests the latest MEED Levant delta and supports custom-header export", a
   assert.match(consoleSource, /available fields are role-controlled/);
   assert.match(consoleSource, /Export CSV/);
   assert.match(consoleSource, /Export Excel/);
-  assert.match(consoleSource, /LEVANT OPPORTUNITY MAP/);
+  assert.match(consoleSource, /LEVANT LEAD MAP/);
   assert.match(styles, /\.export-columns/);
   assert.match(styles, /\.latest-ingestion-card/);
 });
@@ -633,7 +633,7 @@ test("supports audited manual opportunity entry into D1 and the live radar", asy
   ]);
 
   assert.match(consoleSource, /function ManualImportModal/);
-  assert.match(consoleSource, /手工录入机会/);
+  assert.match(consoleSource, /手工录入线索/);
   assert.match(consoleSource, /setManualOpportunities/);
   assert.match(actions, /export async function createManualOpportunity/);
   assert.match(actions, /opportunity\.manual_created/);

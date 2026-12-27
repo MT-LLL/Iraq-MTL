@@ -23,8 +23,8 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
     original = await getInternalOpportunityDetail(id);
   } catch {
     return <main className="partner-ack-page"><section className="partner-ack-shell error">
-      <span className="section-kicker">MTL OPPORTUNITY DETAIL</span>
-      <h1>{tr(lang, "无法打开该机会点详情", "Unable to open this opportunity detail")}</h1>
+      <span className="section-kicker">MTL LEAD DETAIL</span>
+      <h1>{tr(lang, "无法打开该线索详情", "Unable to open this lead detail")}</h1>
       <p>{tr(lang, "请先使用获授权的华为内部账号登录 MTL 平台，然后重新打开邮件中的链接。", "Sign in to MTL with an authorized Huawei internal account, then reopen the email link.")}</p>
       <a href="../">{tr(lang,"返回登录","Sign in")}</a> <LogoutButton lang={lang}/>
     </section></main>;
@@ -36,7 +36,7 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
   const analysis = item.opportunityAnalysis;
   const contact = contactDetails(original, lang);
   const contacts = item.contacts ?? [];
-  const demand = analysis?.demandSummary || tr(lang, "该机会点尚未保存GPT分析。", "No saved GPT analysis is available for this opportunity.");
+  const demand = analysis?.demandSummary || tr(lang, "该线索尚未保存GPT分析。", "No saved GPT analysis is available for this lead.");
   const solutions = analysis?.recommendedHuaweiSolutions || [];
   const rationale = analysis?.scoreRationale || "";
   const risks = analysis?.risks || [];
@@ -51,12 +51,12 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
         <div style={{ position: "absolute", right: -80, top: -110, width: 330, height: 330, borderRadius: "50%", border: "1px solid rgba(255,255,255,.14)" }} />
         <div style={{ position: "relative", display: "flex", gap: 28, justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap" }}>
           <div style={{ maxWidth: 790 }}>
-            <span style={{ display: "inline-block", padding: "6px 10px", borderRadius: 999, background: "rgba(255,255,255,.12)", fontSize: "var(--text-label)", letterSpacing: 1.2, fontWeight: 700 }}>IRAQ MTL · OPPORTUNITY INTELLIGENCE</span>
+            <span style={{ display: "inline-block", padding: "6px 10px", borderRadius: 999, background: "rgba(255,255,255,.12)", fontSize: "var(--text-label)", letterSpacing: 1.2, fontWeight: 700 }}>IRAQ MTL · LEAD INTELLIGENCE</span>
             <h1 style={{ fontSize: "clamp(1.75rem,4vw,2.875rem)", lineHeight: 1.16, margin: "18px 0 12px", letterSpacing: "-.03em" }}>{item.title}</h1>
             <p style={{ margin: 0, color: "#d9f0ee", fontSize: "1rem" }}>{item.country} · {item.city || tr(lang, "城市待确认", "City TBC")} · {item.industry || tr(lang, "行业待确认", "Industry TBC")} · {item.stage}</p>
           </div>
           <div style={{ minWidth: 190, padding: "18px 20px", borderRadius: 16, background: "rgba(3,24,29,.28)", border: "1px solid rgba(255,255,255,.16)" }}>
-            <div style={{ fontSize: "var(--text-label)", color: "#bce5e1", letterSpacing: 1 }}>{analysis?.fitScore != null ? tr(lang, "GPT 综合评分", "GPT OPPORTUNITY SCORE") : tr(lang,"初步评分","PRELIMINARY SCORE")}</div>
+            <div style={{ fontSize: "var(--text-label)", color: "#bce5e1", letterSpacing: 1 }}>{analysis?.fitScore != null ? tr(lang, "GPT 综合评分", "GPT LEAD SCORE") : tr(lang,"初步评分","PRELIMINARY SCORE")}</div>
             <div style={{ fontSize: "3rem", fontWeight: 800, lineHeight: 1, margin: "8px 0" }}>{analysis?.fitScore ?? item.score}<span style={{ fontSize: "1rem" }}>/100</span></div>
             <div style={{ display: "inline-block", padding: "5px 9px", borderRadius: 999, background: "rgba(255,255,255,.12)", fontSize: "var(--text-copy)" }}>{analysis?.priority || item.priority}</div>
           </div>
@@ -149,7 +149,7 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
           </section>
         </aside>
       </section>
-      <footer style={{ marginTop: 22, padding: "16px 2px", color: "#71868b", fontSize: "var(--text-copy)", borderTop: "1px solid #d8e4e1" }}>{tr(lang, "IRAQ MTL Opportunity Intelligence · 内部经营资料，仅供获授权的华为内部人员使用。", "IRAQ MTL Opportunity Intelligence · Internal sales information for authorized Huawei personnel only.")}</footer>
+      <footer style={{ marginTop: 22, padding: "16px 2px", color: "#71868b", fontSize: "var(--text-copy)", borderTop: "1px solid #d8e4e1" }}>{tr(lang, "IRAQ MTL Lead Intelligence · 内部经营资料，仅供获授权的华为内部人员使用。", "IRAQ MTL Lead Intelligence · Internal sales information for authorized Huawei personnel only.")}</footer>
     </div>
   </main>;
 }

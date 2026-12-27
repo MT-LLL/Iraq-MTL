@@ -231,7 +231,7 @@ function buildInternalContent(items: Opportunity[], actorName: string, lang: Lan
     </table><!--[if mso]></td></tr></table><![endif]-->
   </td></tr></table>`;
   const text = [subject, summary, prompt, ...cards.map(c => c.text), actorName, privacy].join("\n\n");
-  const sms = "[MSSD] " + items.length + t(" 个机会待查看，请登录平台。", items.length === 1 ? " opportunity to review. Sign in at " : " opportunities to review. Sign in at ") + site;
+  const sms = "[MSSD] " + items.length + t(" 条线索待查看，请登录平台。", items.length === 1 ? " lead to review. Sign in at " : " leads to review. Sign in at ") + site;
   return { subject, html, text, sms };
 }
 
@@ -325,7 +325,7 @@ export async function deliverWeeklyReportEmail(input: {
 }
 
 export async function deliverNotification(input: { channel: Channel; recipient: string; opportunities: Opportunity[]; audience: Audience; actorName: string; lang?: Lang; context?: PushDeliveryContext }): Promise<DeliveryResult> {
-  if (!input.opportunities.length) throw new NotificationError("OPPORTUNITY_REQUIRED", "No valid opportunities were selected.");
+  if (!input.opportunities.length) throw new NotificationError("OPPORTUNITY_REQUIRED", "No valid leads were selected.");
   if (input.audience === "partner" && checkedRecipients(input.channel, input.recipient).length !== 1) throw new Error("SEPARATE_PARTNER_DELIVERIES_REQUIRED");
   const lang = input.lang ?? "en";
   // GPT analysis is produced in ChatGPT and persisted to D1; email delivery never calls a model API.

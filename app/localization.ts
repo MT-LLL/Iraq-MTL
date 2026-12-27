@@ -126,7 +126,7 @@ const englishTextReplacements: Array<[RegExp, string]> = [
   [/阶段/g, "stage"],
   [/和项目净值/g, "and net project value"],
   [/及截标日期/g, "and bid deadline"],
-  [/华为机会判断基于行业场景和采购窗口/g, "Huawei opportunity assessment is based on industry scenario and procurement window"],
+  [/华为机会判断基于行业场景和采购窗口/g, "Huawei lead assessment is based on industry scenario and procurement window"],
   [/必须继续核实独立ICT工作包、资金、实施主体、技术规格与伙伴入口/g, "independent ICT work packages, funding path, implementing entity, technical scope and partner entry must still be verified"],
   [/项目范围明确包含中央控制平台、通信网络与灾备中心/g, "The project scope includes the central control platform, communications network and disaster recovery center"],
   [/资格预审截止仍有/g, "Pre-qualification deadline leaves"],
@@ -186,8 +186,8 @@ const englishTextReplacements: Array<[RegExp, string]> = [
   [/产品经理/g, "product manager"],
   [/解决方案团队/g, "solution team"],
   [/伙伴经理/g, "partner manager"],
-  [/机会 Owner/g, "opportunity owner"],
-  [/机会Owner/g, "opportunity owner"],
+  [/机会 Owner/g, "lead owner"],
+  [/机会Owner/g, "lead owner"],
   [/7天/g, "7 days"],
   [/30天/g, "30 days"],
   [/90天/g, "90 days"],
@@ -231,7 +231,7 @@ function englishField(value: string): string {
     return "The MEED export did not provide a project description. Verify the scope, objectives and procurement packages in the source record.";
   }
   if (value.startsWith("手工录入机会，等待补充")) {
-    return "Manually entered opportunity. Funding, procurement timing, technical specifications and customer relationships need verification.";
+    return "Manually entered lead. Funding, procurement timing, technical specifications and customer relationships need verification.";
   }
   // Translate complete generated templates before handling their component terms.
   let text = value
@@ -273,7 +273,8 @@ function englishField(value: string): string {
 }
 
 export function localText(lang: Lang, value: string, fallback = "To be verified"): string {
-  if (lang === "zh" || !value || !/[\u3400-\u9fff，。；：（）、]/.test(value)) return value;
+  if (lang === "zh") return value === "机会Owner" || value === "机会 Owner" ? "线索责任人" : value;
+  if (!value || !/[\u3400-\u9fff，。；：（）、]/.test(value)) return value;
   const text = englishField(value.trim());
   if (!hasCjk(text)) return text;
   // Keep full translated sentences, paragraphs and product lists even if one entry
@@ -526,7 +527,7 @@ export function bestContact(item: Opportunity) {
 
 export function opportunityInsight(item: Opportunity, lang: Lang) {
   if (lang === "zh") return item.summary;
-  return `${opportunityTitle(item, lang)} is a ${localTerm(lang, item.country)} ${localTerm(lang, item.industry)} opportunity at ${localText(lang, item.stage)} stage. Project value is ${localText(lang, item.value)}, with estimated Huawei addressable scope of ${localText(lang, item.addressable)}. Key milestone: ${localText(lang, item.deadline)}. Recommended next step: validate the owner entry point, budget path, ICT work packages and partner route before engagement.`;
+  return `${opportunityTitle(item, lang)} is a ${localTerm(lang, item.country)} ${localTerm(lang, item.industry)} lead at ${localText(lang, item.stage)} stage. Project value is ${localText(lang, item.value)}, with estimated Huawei addressable scope of ${localText(lang, item.addressable)}. Key milestone: ${localText(lang, item.deadline)}. Recommended next step: validate the owner entry point, budget path, ICT work packages and partner route before engagement.`;
 }
 
 function productRole(domain: string, name: string, lang: Lang) {

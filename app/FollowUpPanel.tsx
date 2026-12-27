@@ -30,7 +30,7 @@ const labels = {
   pending: ["查看待确认", "View pending"],
   dispatch: ["分发确认", "Dispatch"],
   bid: ["核对投标准备", "Review bid"],
-  review: ["复核机会", "Review opportunity"],
+  review: ["复核线索", "Review lead"],
 };
 export function actionLabel(lang: Lang, action: FollowUp["action"]) {
   return labels[action][lang === "zh" ? 0 : 1];
@@ -130,7 +130,7 @@ export function FollowUpPanel({
       <header>
         <div>
           <span className="section-kicker">LEAD FOLLOW-UP</span>
-          <h2>{zh ? "机会分发与跟进" : "Dispatch & follow-up"}</h2>
+          <h2>{zh ? "线索分发与跟进" : "Dispatch & follow-up"}</h2>
         </div>
         <select
           aria-label={zh ? "跟进市场" : "Market"}
@@ -152,7 +152,7 @@ export function FollowUpPanel({
       <div className="fu-layout">
         <aside>
           <h3>{zh ? "来源表现" : "Source performance"}</h3>
-          <p>{zh ? "已接收 / 已分发 · 按机会去重" : "Accepted / dispatched · unique opportunities"}</p>
+          <p>{zh ? "已接收 / 已分发 · 按线索去重" : "Accepted / dispatched · unique leads"}</p>
           {(["all", ...channels] as const).map((key) => {
             const summary = funnel(key === "all" ? pool : pool.filter((r) => r.source === key));
             return (
@@ -179,7 +179,7 @@ export function FollowUpPanel({
           <p>
             {zh
               ? "每位责任人取最近一次分发结果。至少一人接收即计为已接收。破折号表示尚未分发。"
-              : "Latest assignment per owner. One acceptance counts the opportunity. A dash means no dispatches."}
+              : "Latest assignment per owner. One acceptance counts the lead. A dash means no dispatches."}
           </p>
         </aside>
         <div className="fu-work">
@@ -216,11 +216,11 @@ export function FollowUpPanel({
                 <strong>
                   {filter === "assigned"
                     ? zh
-                      ? "已分发机会"
-                      : "Dispatched opportunities"
+                      ? "已分发线索"
+                      : "Dispatched leads"
                     : zh
-                      ? "已接收机会"
-                      : "Accepted opportunities"}{" "}
+                      ? "已接收线索"
+                      : "Accepted leads"}{" "}
                   · {visible.length}
                 </strong>
                 <button onClick={() => selectFilter("all")}>{zh ? "查看全部" : "Show all"}</button>
@@ -289,7 +289,7 @@ export function FollowUpPanel({
               );
             })}
             {!visible.length && (
-              <p role="status">{zh ? "当前筛选下没有机会。" : "No opportunities match these filters."}</p>
+              <p role="status">{zh ? "当前筛选下没有线索。" : "No leads match these filters."}</p>
             )}
             <Pager total={visible.length} offset={start} move={setOffset} zh={zh} />
           </div>
@@ -337,6 +337,8 @@ function taskTime(stamp: number, zh: boolean) {
 }
 
 function taskStatus(task: LeadDistributionView, zh: boolean) {
+  if (task.status === "archived") return zh ? "已归档" : "Archived";
+  if (task.status === "eplus") return zh ? "已转 ePlus" : "Converted to ePlus";
   if (task.emailPushId) return zh ? "仅邮件" : "Email only";
   if (task.status === "confirmed") return zh ? "已接收" : "Accepted";
   if (task.status === "returned") return zh ? "已退回" : "Returned";
@@ -370,6 +372,9 @@ function ProjectHistory({ project, zh }: { project: PsmProjectRow; zh: boolean }
                     ? "历史分发"
                     : "Previous assignment"}
               </strong>
+              {task.previousDecision && task.previousDecision !== "pending" && <>
+                {" · "}{taskStatus({...task,status:task.previousDecision},zh)}
+              </>}
               {task !== project.primary && (
                 <>
                   {" "}
@@ -395,12 +400,15 @@ function ProjectHistory({ project, zh }: { project: PsmProjectRow; zh: boolean }
   );
 }
 
+type FinishLead = (task: LeadDistributionView, status: "archived" | "eplus") => void;
+
 function Task({
   task,
   project,
   zh,
   now,
   onShare,
+  onFinish,
   respond,
 }: {
   task: LeadDistributionView;
@@ -408,6 +416,7 @@ function Task({
   zh: boolean;
   now: number;
   onShare?: (id: string) => void;
+  onFinish?: FinishLead;
   respond: Respond;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -418,6 +427,9 @@ function Task({
   const late = !task.superseded && overdue(task, now);
   const actionable =
     !task.superseded && !task.emailPushId && task.status === "pending" && task.opportunityIds.length === 1;
+  const closed = task.status === "archived" || task.status === "eplus";
+  const canFinish = !task.emailPushId && !task.superseded && !decision &&
+    (task.status === "pending" || task.status === "confirmed");
   const due = actionable ? dueTime(task) : null;
   const push = project?.emailPushId ?? task.emailPushId;
   const reason =
@@ -483,7 +495,11 @@ function Task({
       {project && (
         <div className="psm-project-actions">
           {controls}
-          {onShare && <button onClick={() => onShare(id)}>{zh ? "发给伙伴" : "Share with partner"}</button>}
+          {canFinish && onFinish && <>
+            <button className="psm-convert" onClick={() => onFinish(task,"eplus")}>{zh ? "转 ePlus" : "Convert to ePlus"}</button>
+            <button onClick={() => onFinish(task,"archived")}>{zh ? "归档" : "Archive"}</button>
+          </>}
+          {!closed && onShare && <button onClick={() => onShare(id)}>{zh ? "发给伙伴" : "Share with partner"}</button>}
           <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             {expanded ? (zh ? "收起" : "Hide") : zh ? "记录" : "History"} · {project.tasks.length}{" "}
             {expanded ? "▴" : "▾"}
@@ -554,6 +570,7 @@ export function DispatchQueue({
   lang,
   now,
   onShare,
+  onFinish,
   respond,
   target,
   onExport,
@@ -566,6 +583,7 @@ export function DispatchQueue({
   lang: Lang;
   now: number;
   onShare?: (id: string) => void;
+  onFinish?: FinishLead;
   respond: Respond;
   target: string;
   onExport?: (ids: string[]) => void;
@@ -601,7 +619,9 @@ export function DispatchQueue({
     ["pending", zh ? "待确认" : "Pending"],
     ["confirmed", zh ? "已接收" : "Accepted"],
     ["returned", zh ? "已退回" : "Returned"],
-    ...(projects?.some((project) => project.primary.emailPushId) ? [["email", zh ? "仅邮件" : "Email only"]] : []),
+    ["archived", zh ? "已归档" : "Archived"],
+    ["eplus", zh ? "已转 ePlus" : "Converted to ePlus"],
+    ...(projects?.some((project) => project.primary.status === "email") ? [["email", zh ? "仅邮件" : "Email only"]] : []),
     ...(!byProject && tasks.some((t) => t.superseded) ? [["history", zh ? "历史记录" : "History"]] : []),
   ];
   const selected = options.some(([key]) => key === filter) ? filter : "all";
@@ -668,7 +688,7 @@ export function DispatchQueue({
       {back && <button onClick={back}>← {zh ? "返回经营总览" : "Back to follow-up"}</button>}
       {target && (
         <button onClick={clear}>
-          {target} × {zh ? "清除机会筛选" : "Clear opportunity filter"}
+          {target} × {zh ? "清除线索筛选" : "Clear lead filter"}
         </button>
       )}
       <div className="fu-tabs">
@@ -703,8 +723,8 @@ export function DispatchQueue({
         <b>{zh ? `共 ${total} 条` : `${total} results`}</b>
         {byProject
           ? zh
-            ? "　每个机会点按最新一次站内分发显示。接收、退回和发给伙伴只影响当前项目。"
-            : " · Each project shows its latest assignment. Accept, return or share one project at a time."
+            ? "　每条线索显示最新分发状态。归档或转 ePlus 将同步更新所有责任人的记录。"
+            : " · Each lead shows its latest assignment. Archiving or converting to ePlus updates the lead for all assignees."
           : selected === "history"
             ? zh
               ? "　已被后续分发替代，仅供查阅。"
@@ -721,6 +741,7 @@ export function DispatchQueue({
           zh={zh}
           now={now}
           onShare={onShare}
+          onFinish={onFinish}
           respond={respond}
         />
       ))}
@@ -728,7 +749,7 @@ export function DispatchQueue({
         <p>
           {byProject
             ? zh
-              ? "暂无匹配的机会点"
+              ? "暂无匹配的线索"
               : "No matching projects"
             : zh
               ? "暂无匹配的任务"

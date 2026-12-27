@@ -252,7 +252,7 @@ test("internal SMS keeps opportunity details behind sign-in", async (t) => {
   const { buildContent } = load("./app/notifications");
   const items = await actions.getManualOpportunities();
   const { sms } = buildContent(items, "internal", "Private Sender", "en");
-  assert.match(sms, /1 opportunity to review/);
+  assert.match(sms, /1 lead to review/);
   assert.ok(sms.includes("https://site.invalid"));
   assert.doesNotMatch(sms, /private-project|PRIVATE-|71|P1|Sender/);
 });

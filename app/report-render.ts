@@ -5,11 +5,11 @@ import type { Edition, Language, WeeklyReportSnapshot } from "./reports";
 export function reportMetrics(snapshot: WeeklyReportSnapshot, audience: Edition, language: Language) {
   const zh = language === "zh";
   const metrics: Array<[string, number]> = [
-    [zh ? "机会库总数" : "Active opportunities", snapshot.totalOpportunities],
+    [zh ? "线索库总数" : "Active leads", snapshot.totalOpportunities],
     [zh ? "本周新增" : "New this week", snapshot.newOpportunities],
     ...(audience === "internal"
       ? [
-          [zh ? "新增关键机会" : "New key opportunities", snapshot.newKeyOpportunities] as [string, number],
+          [zh ? "新增关键线索" : "New key leads", snapshot.newKeyOpportunities] as [string, number],
           [zh ? "邮件推送" : "Email pushes", snapshot.emailPushes] as [string, number],
           [zh ? "邮件发送成功" : "Emails sent", snapshot.emailSent] as [string, number],
           [zh ? "伙伴已确认" : "Partner acknowledged", snapshot.partnerAcknowledged] as [string, number],
@@ -109,7 +109,7 @@ export function renderReport(input: WeeklyReportSnapshot, audience: Edition, lan
     audience === "internal"
       ? `<tr><td style="padding:12px 22px 6px;font:bold 16px Arial;color:#0f827b">${zh ? "下一步计划" : "Next Steps"}</td></tr><tr><td style="padding:0 22px 16px;font:13px/1.7 Arial;color:#294b56;white-space:pre-wrap">${safe(snapshot.nextSteps || (zh ? "暂无填写" : "Not provided"))}</td></tr><tr><td style="padding:12px 22px 6px;font:bold 16px Arial;color:#a65f2b">${zh ? "关键风险求助" : "Key Risks & Support Needed"}</td></tr><tr><td style="padding:0 22px 20px;font:13px/1.7 Arial;color:#294b56;white-space:pre-wrap">${safe(snapshot.keyRisksHelp || (zh ? "暂无填写" : "Not provided"))}</td></tr>`
       : "";
-  const html = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#f3f6f5;padding:24px"><table role="presentation" width="100%" style="max-width:760px;margin:auto;background:#fff;border-collapse:collapse"><tr><td style="padding:28px;background:#0b2738;color:#fff;font-family:Arial"><div style="font-size:11px;letter-spacing:2px;color:#8ddbd1">IRAQ MTL · WEEKLY OPERATIONS</div><h1 style="font-size:26px;margin:10px 0">${zh ? "伊拉克市场机会运营周报" : "Iraq Market Opportunity Weekly Report"}</h1><div style="font-size:13px;color:#d4e2e5">${safe(snapshot.weekStart)} – ${safe(snapshot.weekEnd)}</div></td></tr><tr><td style="padding:20px 22px 8px;font:14px Arial;color:#294b56"><strong>${zh ? "本周运营概览" : "Weekly Operations Overview"}</strong></td></tr><tr><td style="padding:0 20px 18px"><table role="presentation" width="100%" cellspacing="6"><tr>${metricCells}</tr></table></td></tr>${keyProgressBlock}<tr><td style="padding:18px 22px 8px;font:bold 13px Arial;color:#0f827b"><strong>${zh ? "本周重点机会 Top 5" : "Top 5 Key Opportunities"}</strong></td></tr>${projectRows}${progressBlock}<tr><td style="padding:24px 22px;font:11px Arial;color:#71848a">IRAQ MTL · ${audience === "internal" ? "Confidential · Huawei Internal Use" : "Partner-safe edition"}</td></tr></table></body></html>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#f3f6f5;padding:24px"><table role="presentation" width="100%" style="max-width:760px;margin:auto;background:#fff;border-collapse:collapse"><tr><td style="padding:28px;background:#0b2738;color:#fff;font-family:Arial"><div style="font-size:11px;letter-spacing:2px;color:#8ddbd1">IRAQ MTL · WEEKLY OPERATIONS</div><h1 style="font-size:26px;margin:10px 0">${zh ? "伊拉克市场线索运营周报" : "Iraq Weekly Lead Report"}</h1><div style="font-size:13px;color:#d4e2e5">${safe(snapshot.weekStart)} – ${safe(snapshot.weekEnd)}</div></td></tr><tr><td style="padding:20px 22px 8px;font:14px Arial;color:#294b56"><strong>${zh ? "本周运营概览" : "Weekly Operations Overview"}</strong></td></tr><tr><td style="padding:0 20px 18px"><table role="presentation" width="100%" cellspacing="6"><tr>${metricCells}</tr></table></td></tr>${keyProgressBlock}<tr><td style="padding:18px 22px 8px;font:bold 13px Arial;color:#0f827b"><strong>${zh ? "本周重点线索 Top 5" : "Top 5 Key Leads"}</strong></td></tr>${projectRows}${progressBlock}<tr><td style="padding:24px 22px;font:11px Arial;color:#71848a">IRAQ MTL · ${audience === "internal" ? "Confidential · Huawei Internal Use" : "Partner-safe edition"}</td></tr></table></body></html>`;
   const textBody =
     metrics.map(([label, value]) => `${label}: ${value}`).join("\n") +
     (audience === "internal"
@@ -128,7 +128,7 @@ export function renderReport(input: WeeklyReportSnapshot, audience: Edition, lan
       ? `\n\n${zh ? "下一步计划" : "Next Steps"}\n${snapshot.nextSteps || ""}\n\n${zh ? "关键风险求助" : "Key Risks & Support Needed"}\n${snapshot.keyRisksHelp || ""}`
       : "");
   const subject = zh
-    ? `伊拉克市场机会运营周报｜${snapshot.weekStart} – ${snapshot.weekEnd}`
-    : `Iraq Market Opportunity Weekly Report | ${snapshot.weekStart} – ${snapshot.weekEnd}`;
+    ? `伊拉克市场线索运营周报｜${snapshot.weekStart} – ${snapshot.weekEnd}`
+    : `Iraq Weekly Lead Report | ${snapshot.weekStart} – ${snapshot.weekEnd}`;
   return { subject, html, text: textBody };
 }

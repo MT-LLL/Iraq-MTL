@@ -1,6 +1,7 @@
 import type { LeadDistributionView, OpportunityTrackingView, getOverviewActivity } from "./actions";
 import type { IndustryDispatchOwner, Opportunity } from "./data";
 import { channel, dispatchedOpportunityIds, recipientFilterKey, recipientOptions } from "./follow-up";
+import type { PsmPerson } from "./psm-roster";
 import type { PartnerProgress } from "./partner-locks";
 
 export type Activity = Awaited<ReturnType<typeof getOverviewActivity>>;
@@ -36,7 +37,7 @@ export function radarMetrics(items: Opportunity[], tracking: Tracking, through: 
 }
 
 export function dispatchMetrics(items: Opportunity[], tracking: Tracking, tasks: LeadDistributionView[],
-  directory: IndustryDispatchOwner[], progress: Activity["partners"]) {
+  directory: IndustryDispatchOwner[], progress: Activity["partners"], people?: PsmPerson[]) {
   const byId = new Map(items.map(item => [item.id, item]));
   const current = tasks.filter(task => !task.superseded);
   const sent = dispatchedOpportunityIds(current, tracking);
@@ -50,7 +51,8 @@ export function dispatchMetrics(items: Opportunity[], tracking: Tracking, tasks:
     list.push(pair);
     partners.set(pair.opportunityId, list);
   }
-  const roster = directory.flatMap(owner => [owner, ...(owner.routes ?? [])].map(person => ({ assigneeName: person.name })));
+  const roster = people ? people.filter(person => !person.removed && person.source !== "history")
+    .map(person => ({assigneeName:person.name,psmKey:person.key})) : directory.flatMap(owner => [owner, ...(owner.routes ?? [])].map(person => ({ assigneeName: person.name })));
   const names = recipientOptions([...roster, ...current.filter(task => task.opportunityIds.some(id => byId.has(id)))]);
   const assignments = new Map<string, Map<string, LeadDistributionView>>();
   // An industry slot can route to several people. Keep each person's most

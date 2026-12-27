@@ -368,12 +368,12 @@ function contactJobTitle(item: Opportunity) {
 }
 
 export const responseTemplateColumns: ResponseTemplateColumn[] = [
-  { key: "lastName", header: responseTemplateHeaders[0], description: "优先使用MEED角色链联系人姓；缺失时使用机会Owner拆分", value: item => splitContactName(item, "last") },
-  { key: "firstName", header: responseTemplateHeaders[1], description: "优先使用MEED角色链联系人名；缺失时使用机会Owner拆分", value: item => splitContactName(item, "first") },
+  { key: "lastName", header: responseTemplateHeaders[0], description: "优先使用MEED角色链联系人姓；缺失时使用线索责任人拆分", value: item => splitContactName(item, "last") },
+  { key: "firstName", header: responseTemplateHeaders[1], description: "优先使用MEED角色链联系人名；缺失时使用线索责任人拆分", value: item => splitContactName(item, "first") },
   { key: "email", header: responseTemplateHeaders[2], description: "联系人邮箱；优先使用官方采购页或MEED角色链邮箱", value: item => contactEmail(item) },
   { key: "telephone", header: responseTemplateHeaders[3], description: "优先使用MEED联系人电话，其次公司电话；缺失时留空", value: item => contactTelephone(item) },
   { key: "country", header: responseTemplateHeaders[4], description: "按模板国家下拉值输出，仅输出 Iraq/Jordan/Lebanon", value: item => responseCountry(item) },
-  { key: "company", header: responseTemplateHeaders[5], description: "优先使用MEED角色链公司；缺失时使用项目名称承载机会来源", value: item => contactCompany(item) },
+  { key: "company", header: responseTemplateHeaders[5], description: "优先使用MEED角色链公司；缺失时使用项目名称承载线索来源", value: item => contactCompany(item) },
   { key: "industryL1", header: responseTemplateHeaders[6], description: "按模板 Option 页一级行业下拉值自动映射", value: item => inferTemplateIndustry(item).industryL1 },
   { key: "industryL2", header: responseTemplateHeaders[7], description: "按模板 Option 页二级行业定义值自动映射", value: item => inferTemplateIndustry(item).industryL2 },
   { key: "actionType", header: responseTemplateHeaders[8], description: "只能使用模板 Action Type 下拉值", value: (_item, context) => pickAllowed(context.actionType, responseTemplateDropdowns.actionType, "event registered") },
@@ -385,18 +385,18 @@ export const responseTemplateColumns: ResponseTemplateColumn[] = [
   { key: "city", header: responseTemplateHeaders[14], description: "按要求留空，不自动填充 City", value: () => "" },
   { key: "district", header: responseTemplateHeaders[15], description: "暂无区县字段，保留为空", value: () => "" },
   { key: "jobTitle", header: responseTemplateHeaders[16], description: "把联系人职位归一到模板 Job Title 下拉值", value: item => contactJobTitle(item) },
-  { key: "relationship", header: responseTemplateHeaders[17], description: "项目机会默认按 Customer 导入，符合模板关系下拉值", value: () => "Customer" },
+  { key: "relationship", header: responseTemplateHeaders[17], description: "线索默认按 Customer 导入，符合模板关系下拉值", value: () => "Customer" },
   { key: "products", header: responseTemplateHeaders[18], description: "从华为匹配方案推导一个模板允许的 Preferred Products 值", value: item => inferPreferredProducts(item) },
-  { key: "offerId", header: responseTemplateHeaders[19], description: "使用机会编号追溯", value: item => item.id },
-  { key: "offerName", header: responseTemplateHeaders[20], description: "营销培育素材/机会简报名称", value: item => `MSSD Opportunity Brief - ${englishOpportunityTitle(item)}` },
+  { key: "offerId", header: responseTemplateHeaders[19], description: "使用线索编号追溯", value: item => item.id },
+  { key: "offerName", header: responseTemplateHeaders[20], description: "营销培育素材/线索简报名称", value: item => `MSSD Opportunity Brief - ${englishOpportunityTitle(item)}` },
   { key: "offerUrl", header: responseTemplateHeaders[21], description: "可验证来源链接，缺失则留空", value: item => sourceUrl(item) },
   { key: "utmCampaign", header: responseTemplateHeaders[22], description: "默认沿用固定 Tactic Code，便于内部系统归因", value: (_item, context) => context.utmCampaign || FIXED_RESPONSE_TACTIC_CODE },
-  { key: "utmMedium", header: responseTemplateHeaders[23], description: "固定标识为机会洞察平台", value: () => "opportunity-insight" },
+  { key: "utmMedium", header: responseTemplateHeaders[23], description: "固定标识为线索洞察平台", value: () => "opportunity-insight" },
   { key: "utmSource", header: responseTemplateHeaders[24], description: "固定标识为 Iraq MSSD 沙盘", value: () => "iraq-mssd-sandbox" },
   { key: "source", header: responseTemplateHeaders[25], description: "按要求留空，不自动填充 Source", value: () => "" },
   { key: "utmContent", header: responseTemplateHeaders[26], description: "优先级、评分、行业组合", value: item => `${item.priority}_${item.score}_${inferTemplateIndustry(item).industryL2}` },
   { key: "utmTerm", header: responseTemplateHeaders[27], description: "行业二级和单一产品兴趣关键词", value: item => `${inferTemplateIndustry(item).industryL2}; ${inferPreferredProducts(item)}` },
-  { key: "utmObject", header: responseTemplateHeaders[28], description: "内部机会编号", value: item => item.id },
+  { key: "utmObject", header: responseTemplateHeaders[28], description: "内部线索编号", value: item => item.id },
 ];
 
 export function defaultResponseTemplateContext(): ResponseTemplateContext {
@@ -462,7 +462,7 @@ export function validateResponseTemplateRows(items: Opportunity[], context: Resp
     const email = String(row[2] ?? "").trim();
     const telephone = String(row[3] ?? "").trim();
     if (!email && !telephone) {
-      errors.push(`Row ${excelRow} must include Email or Telephone for ${items[rowIndex]?.id ?? "opportunity"}; country procurement phone fallback was not available`);
+      errors.push(`Row ${excelRow} must include Email or Telephone for ${items[rowIndex]?.id ?? "lead"}; country procurement phone fallback was not available`);
     }
     const country = String(row[4] ?? "");
     const state = String(row[13] ?? "");
@@ -592,7 +592,7 @@ export async function createResponseTemplateXlsx(items: Opportunity[], context: 
 }
 
 export async function createResponseTemplateXlsxFiles(items: Opportunity[], context: ResponseTemplateContext, original?: File) {
-  if (!items.length) throw new Error("No opportunities selected");
+  if (!items.length) throw new Error("No leads selected");
   const validationErrors = validateResponseTemplateRows(items, context);
   if (validationErrors.length) throw new Error(validationErrors.slice(0, 5).join("; "));
 

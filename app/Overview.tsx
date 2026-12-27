@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getOverviewActivity, type LeadDistributionView, type OpportunityTrackingView } from "./actions";
 import type { IndustryDispatchOwner, Opportunity } from "./data";
 import { dispatchMetrics, radarMetrics, type Activity, type OwnerRow, type Project, type Stage } from "./overview-metrics";
-import { recipientFilterKey } from "./follow-up";
+import type { PsmPerson } from "./psm-roster";
 import { baghdadDate } from "./radar-date";
 
 type Props = {
@@ -16,6 +16,8 @@ type Props = {
   tasks: LeadDistributionView[] | null;
   directory: IndustryDispatchOwner[];
   user: string;
+  people?: PsmPerson[];
+  manage?: (key?:string)=>void;
   open: (item: Opportunity) => void;
   collaborate: () => void;
 };
@@ -27,7 +29,7 @@ const size = 8;
 
 function stageLabels(t: Text) {
   return {
-    pending: t("待接受", "Pending"), confirmed: t("已接受", "Accepted"), archived: t("已归档", "Archived"),
+    pending: t("待确认", "Pending"), confirmed: t("已接收", "Accepted"), archived: t("已归档", "Archived"),
     eplus: "ePlus", returned: t("已退回", "Returned"),
   };
 }
@@ -74,7 +76,7 @@ function Projects({ projects, t, open, feedback = false }: ListProps & { project
     closed: t("互锁结束", "Closed"), candidate: t("待建立互锁", "Ready for lock"),
   };
   return <div className="ov-projects">
-    {!projects.length && <p>{t("暂无对应机会点", "No matching opportunities")}</p>}
+    {!projects.length && <p>{t("暂无对应线索", "No matching leads")}</p>}
     {projects.slice(0, limit).map(({ item, stage, partners }) => <article key={item.id}>
       <button onClick={() => open(item)}>
         <small>{item.id}{stage && " · " + stageLabels(t)[stage]}</small>
@@ -111,7 +113,7 @@ function Pulse({ metrics, t, today, day, change, open, loading }: ListProps & {
   const daily = metrics.daily[6];
   const prefix = day === today ? t("今日", "Today · ") : t("当日", "Day · ");
   const labels = {
-    all: t("平台总机会点", "All opportunities"), synced: t("外部来源总数", "External total"),
+    all: t("线索总数", "All leads"), synced: t("外部来源总数", "External total"),
     archived: t("总归档", "Total archived"), eplus: t("总转 ePlus", "Total in ePlus"),
     "daily-synced": prefix + t("外部新增", "Imports"),
     "daily-archived": prefix + t("归档", "Archived"), "daily-eplus": prefix + t("转 ePlus", "To ePlus"),
@@ -126,7 +128,7 @@ function Pulse({ metrics, t, today, day, change, open, loading }: ListProps & {
   const selected = selection && groups[selection];
   return <section className="ov-pulse">
     <header>
-      <h2><i/>{t("机会雷达概览", "Radar overview")}</h2>
+      <h2><i/>{t("线索雷达概览", "Radar overview")}</h2>
       <div><span>{t("巴格达时间", "Baghdad")}</span>
         <input type="date" max={today} value={day} aria-label={t("统计日期", "Reporting date")}
           onChange={e => change(e.target.value && e.target.value <= today ? e.target.value : today)}/>
@@ -160,7 +162,7 @@ function Pulse({ metrics, t, today, day, change, open, loading }: ListProps & {
 }
 
 type Dispatch = ReturnType<typeof dispatchMetrics>;
-function Distribution({ data, t, open }: ListProps & { data: Dispatch }) {
+function Distribution({ data, t, open, manage }: ListProps & { data: Dispatch; manage:Props["manage"] }) {
   const [selected, setSelected] = useState<"waiting" | "assigned">();
   const [detail, setDetail] = useState<{ key: string; stage?: Stage }>();
   const labels = stageLabels(t);
@@ -170,6 +172,7 @@ function Distribution({ data, t, open }: ListProps & { data: Dispatch }) {
   return <section className="ov-block">
     <header>
       <h2>{t("线索分发进展", "Lead dispatch")}</h2>
+      {manage && <div><button type="button" onClick={() => manage()}>{t("管理 PSM 清单", "Manage PSMs")}</button></div>}
       <p>{t("分发主管向各行业责任人（PSM）分发的项目，以及每位 PSM 的处理进展。", "Projects dispatched by supervisors to industry PSMs and each PSM’s progress.")}</p>
     </header>
     <div className="ov-distribution">
@@ -189,7 +192,11 @@ function Distribution({ data, t, open }: ListProps & { data: Dispatch }) {
           const toggle = (stage?: Stage) => setDetail(expanded && detail.stage === stage ? undefined : { key: owner.key, stage });
           return <div key={owner.key}>
             <div className="ov-row">
-              <button onClick={() => toggle()} aria-expanded={expanded}>{owner.name} {expanded ? "⌃" : "⌄"}</button>
+              <div className="ov-psm-name">
+                <button onClick={() => toggle()} aria-expanded={expanded}>{owner.name} {expanded ? "⌃" : "⌄"}</button>
+                {manage && <button type="button" className="ov-psm-edit" aria-label={t("编辑 ", "Edit ")+owner.name}
+                  onClick={() => manage(owner.key)}>{t("编辑","Edit")}</button>}
+              </div>
               {stages.map(stage => {
                 const n = owner.projects.filter(project => project.stage === stage).length;
                 return <button key={stage} disabled={!n} onClick={() => toggle(stage)} data-state={stage}
@@ -204,7 +211,7 @@ function Distribution({ data, t, open }: ListProps & { data: Dispatch }) {
       </div>
     </div>
     {selected && <Drilldown key={selected} title={titles[selected]} items={data[selected]} t={t} open={open}/>}
-    <footer>{t("分发率按跟踪中的机会点去重统计。每位 PSM 只统计各项目的最新状态，已归档和 ePlus 单列。", "Coverage counts unique tracked projects. PSM counts use the latest status per person and project. Archives and ePlus are separate.")}</footer>
+    <footer>{t("分发率按跟踪中的线索去重统计。每位 PSM 只统计各项目的最新状态，已归档和 ePlus 单列。", "Coverage counts unique tracked projects. PSM counts use the latest status per person and project. Archives and ePlus are separate.")}</footer>
   </section>;
 }
 
@@ -246,7 +253,7 @@ function PartnerSummary({ owner, t, open }: ListProps & { owner: OwnerRow }) {
   </div>;
 }
 
-export function Overview({ lang, today, items, tracking, tasks, directory, user, open, collaborate }: Props) {
+export function Overview({ lang, today, items, tracking, tasks, directory, user, people, manage, open, collaborate }: Props) {
   const t = (zh: string, en: string) => lang === "zh" ? zh : en;
   const [date, setDate] = useState("");
   const [filter, setFilter] = useState("");
@@ -255,16 +262,16 @@ export function Overview({ lang, today, items, tracking, tasks, directory, user,
   const events = activity?.events ?? null;
   const partners = activity?.partners ?? null;
   const metrics = useMemo(() => radarMetrics(items, tracking, day, events), [items, tracking, day, events]);
-  const data = useMemo(() => tasks && dispatchMetrics(items, tracking, tasks, directory, partners),
-    [items, tracking, tasks, directory, partners]);
+  const data = useMemo(() => tasks && dispatchMetrics(items, tracking, tasks, directory, partners, people),
+    [items, tracking, tasks, directory, partners, people]);
   const rows = data ? [...data.owners] : [];
   if (data?.unmatched.length) rows.push({ key: "unassigned:", name: t("未关联 PSM", "No assigned PSM"), projects: data.unmatched });
-  const me = recipientFilterKey({ assigneeName: user });
+  const me = people?.find(person => person.name.trim().toLowerCase() === user.trim().toLowerCase())?.key ?? user.toLowerCase();
   const current = rows.some(owner => owner.key === filter) ? filter : "";
   return <div id="overview" className="ov">
     <Pulse metrics={metrics} t={t} today={today} day={day} change={value => setDate(value === today ? "" : value)}
       open={open} loading={activity.events === undefined}/>
-    {data ? <Distribution data={data} t={t} open={open}/> : <p role="alert">{t("分发数据暂不可用", "Dispatch unavailable")}</p>}
+    {data ? <Distribution manage={manage} data={data} t={t} open={open}/> : <p role="alert">{t("分发数据暂不可用", "Dispatch unavailable")}</p>}
     <section className="ov-block">
       <header>
         <h2>{t("PSM 与伙伴互锁", "PSM partner progress")}</h2>

@@ -2,6 +2,7 @@
 @import "./overview.css";
 @import "./psm.css";
 @import "./accounts.css";
+@import "./psm-directory.css";
 
 :root {
   --ink: #102a3b;

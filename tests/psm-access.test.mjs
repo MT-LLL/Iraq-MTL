@@ -390,3 +390,133 @@ test("PSM pagination, filters and export use unique IDs, while the admin queue r
   assert.match(admin, /13 results/);
   assert.match(admin, /Today · 13/);
 });
+
+const archive = { opportunityId: "mine", distributionId: "one", status: "archived", reason: "No budget" };
+const conversion = {
+  opportunityId: "mine",
+  distributionId: "one",
+  status: "eplus",
+  record: {
+    code: "EP-07",
+    name: "Responsible",
+    phone: "+964 700 123 4567",
+    email: "psm@demo.invalid",
+    notes: "Technical review",
+  },
+};
+
+test("PSMs can archive pending leads without creating a fictitious acceptance or altering the rest of the batch", async (t) => {
+  const { actions: a, sql } = workspace(t);
+  await assert.rejects(a.closePsmLead({ ...archive, reason: "  " }), /ARCHIVE_REASON_REQUIRED/);
+  await assert.rejects(a.closePsmLead({ ...archive, status: "tracked" }), /INVALID_TRACKING_STATUS/);
+  await assert.rejects(
+    a.setOpportunityTracking({ opportunityIds: ["mine"], status: "archived", reason: "no" }),
+    /FORBIDDEN/,
+  );
+  assert.equal((await a.closePsmLead(archive)).ok, true);
+  const rows = await a.getPsmWorkspace();
+  assert.equal(rows.find((row) => row.id === "one").status, "archived");
+  assert.equal(rows.find((row) => row.id === "mixed").status, "pending");
+  assert.equal(rows.find((row) => row.id === "mail-msg").status, "email");
+  assert.equal((await a.respondLeadDistribution({ id: "one", decision: "confirmed" })).ok, false);
+  assert.equal((await a.closePsmLead(conversion)).error, "conflict");
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM lead_project_responses").get().n, 0);
+  sql.exec("UPDATE users SET identity_type='huawei_admin'");
+  const [row] = await a.getOpportunityTracking();
+  assert.equal(row.reason, archive.reason);
+  assert.equal(row.updatedBy, "Private Sender");
+  assert.equal((await a.getOverviewActivity(new Date().toISOString().slice(0, 10))).events[0].kind, "archived");
+});
+
+test("PSM cannot close email copies, superseded, returned, out-of-scope or other people's assignments", async (t) => {
+  const { actions: a, sql } = workspace(t);
+  for (const [opportunityId, distributionId] of [
+    ["mine", "mixed"],
+    ["other", "two"],
+    ["emailed", "mail-msg"],
+    ["other", "one"],
+  ]) {
+    assert.equal((await a.closePsmLead({ ...archive, opportunityId, distributionId })).error, "conflict");
+  }
+  for (const opportunityId of ["foreign", "wrong"]) {
+    await assert.rejects(a.closePsmLead({ ...conversion, opportunityId, distributionId: "mixed" }), /FORBIDDEN/);
+  }
+  await a.respondLeadDistribution({ id: "one", decision: "returned", note: "More details" });
+  assert.equal((await a.closePsmLead(archive)).error, "conflict");
+  sql.exec("UPDATE users SET identity_type='partner'");
+  await assert.rejects(a.closePsmLead(archive), /FORBIDDEN/);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM opportunity_tracking").get().n, 0);
+});
+
+test("PSM conversion uses the ePlus validator, is single-writer and preserves the original decision and feedback", async (t) => {
+  const { actions: a, sql } = workspace(t);
+  await a.respondLeadDistribution({ id: "one", decision: "confirmed", note: "Interested" });
+  assert.equal(
+    (await a.closePsmLead({ ...conversion, record: { ...conversion.record, phone: "" } })).error,
+    "phone",
+  );
+  const results = await Promise.all([a.closePsmLead(conversion), a.closePsmLead(conversion)]);
+  assert.equal(results.filter((r) => r.ok).length, 1);
+  const row = (await a.getPsmWorkspace()).find((t) => t.id === "one");
+  assert.equal(row.status, "eplus");
+  assert.equal(row.previousDecision, "confirmed");
+  assert.equal(row.responseNote, "Interested");
+  assert.doesNotMatch(JSON.stringify(row), /Technical review|EP-07|psm@/);
+  const logs = sql.prepare("SELECT * FROM audit_logs WHERE action='opportunity.eplus.converted'").all();
+  assert.equal(logs.length, 1);
+  assert.doesNotMatch(JSON.stringify(logs), /Technical review|EP-07|psm@/);
+  assert.equal((await a.closePsmLead(archive)).error, "conflict");
+  sql.exec("UPDATE users SET identity_type='huawei_admin'");
+  assert.deepEqual((await a.getOpportunityTracking())[0].eplus, conversion.record);
+});
+
+test("a failed PSM conversion rolls back its audit, and a competing assignee cannot replace the eventual result", async (t) => {
+  const { actions: a, sql, user } = workspace(t);
+  sql.exec(
+    "CREATE TRIGGER fail_write BEFORE INSERT ON opportunity_tracking BEGIN SELECT RAISE(ABORT,'fail'); END;",
+  );
+  await assert.rejects(a.closePsmLead(conversion));
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM audit_logs").get().n, 0);
+  sql.exec(`DROP TRIGGER fail_write;
+ INSERT INTO lead_distributions(id,actor_id,opportunity_ids,industry_tags,assignee_id,assignee_name,assignee_email,assignee_role,requested_at,request_note)
+ VALUES('other-assignment','admin','["mine"]','[]','s','Second','second@demo.invalid','PSM',1235,'request');`);
+  assert.equal((await a.closePsmLead(conversion)).ok, true);
+  sql.exec("UPDATE users SET email='second@demo.invalid'");
+  user.email = "second@demo.invalid";
+  assert.equal((await a.closePsmLead({ ...archive, distributionId: "other-assignment" })).error, "conflict");
+  assert.equal((await a.getPsmWorkspace()).find((t) => t.id === "other-assignment").status, "eplus");
+});
+
+test("only open in-app assignments show archive and ePlus actions in the PSM queue", (t) => {
+  const { load } = fixture(t);
+  const { DispatchQueue } = load("./app/FollowUpPanel");
+  const now = Date.now();
+  const tasks = ["pending", "confirmed", "returned", "archived", "eplus", "email"].map((status) => ({
+    id: status,
+    status,
+    requestedAt: new Date(now).toISOString(),
+    assigneeName: "PSM",
+    opportunityIds: [status],
+    opportunityTitles: [status],
+    industryTags: [],
+    ...(status === "email" && { emailPushId: "message" }),
+  }));
+  const render = (rows) =>
+    renderToStaticMarkup(
+      createElement(DispatchQueue, {
+        tasks: rows,
+        lang: "en",
+        now,
+        target: "",
+        byProject: true,
+        onFinish: () => {},
+        onShare: () => {},
+      }),
+    );
+  const html = render(tasks.slice(0, 5));
+  assert.equal(html.match(/>Archive<\/button>/g).length, 2);
+  assert.equal(html.match(/>Convert to ePlus<\/button>/g).length, 2);
+  assert.match(html, /Archived <b>1<\/b>/);
+  assert.match(html, /Converted to ePlus <b>1<\/b>/);
+  assert.doesNotMatch(render(tasks.slice(2)), />Archive<\/button>|>Convert to ePlus<\/button>/);
+});

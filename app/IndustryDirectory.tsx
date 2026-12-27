@@ -5,10 +5,11 @@ import type { IndustryDispatchOwner } from "./data";
 import { importIndustryDirectory } from "./actions";
 import { readIndustryDirectory, regionNames } from "./industry-routes";
 
-export function IndustryDirectory({ owners, zh, admin, industryLabel, onImported }: {
+export function IndustryDirectory({ owners, zh, admin, manage, industryLabel, onImported }: {
   owners: IndustryDispatchOwner[];
   zh: boolean;
   admin: boolean;
+  manage?: () => void;
   industryLabel: (industry: string) => string;
   onImported: (owners: IndustryDispatchOwner[]) => void;
 }) {
@@ -63,6 +64,7 @@ export function IndustryDirectory({ owners, zh, admin, industryLabel, onImported
         <span>{zh ? `${people} 位负责人 · ${partners} 家伙伴 · ${unassigned.length} 个行业待补充`
           : `${people} owners · ${partners} partners · ${unassigned.length} unassigned industries`}</span>
       </div>
+      {manage && <button className="primary" type="button" onClick={() => manage()}>{zh ? "管理 PSM 清单" : "Manage PSMs"}</button>}
       {admin && !owners.some(owner => owner.routes?.length) && <div className="directory-import">
         {preview ? <>
           <strong>{zh ? "预览 · 尚未保存" : "Unsaved preview"}</strong>

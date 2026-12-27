@@ -3,8 +3,10 @@
 import { buildReport, checkEdition, ranked, reportData, weeklyReportOpportunityView, type Edition, type Language, type WeeklyReportSnapshot } from "./reports";
 import { validateEPlus, type EPlusRecord } from "./eplus";
 import { directoryContact, dispatchContacts, type DispatchContact } from "./dispatch-contact";
+import { changePsmDirectory, mailboxKey, readPsmDirectory } from "./psm-directory-server";
+import type { PsmChange } from "./psm-roster";
 import { readIndustryDirectory } from "./industry-routes";
-import { readSla } from "./follow-up";
+import { queueTasks, readSla } from "./follow-up";
 import { withoutMeedLinks } from "./publication";
 import { localTerm } from "./localization";
 import { displayReport, renderReport } from "./report-render";
@@ -62,9 +64,12 @@ type StoredPushJob = typeof pushJobs.$inferSelect;
 type StoredUser = typeof users.$inferSelect;
 
 export type LeadDistributionView = {
+  psmKey?: string;
+  unlisted?: boolean;
   emailPushId?: string;
   partial?: boolean;
   superseded?: boolean;
+  previousDecision?: string;
   id: string;
   opportunityIds: string[];
   opportunityTitles: string[];
@@ -317,6 +322,7 @@ function toDistributionView(row: StoredLeadDistribution, titleById: Map<string,s
     industryTags,
     assigneeId: row.assigneeId,
     assigneeName: row.assigneeName,
+    psmKey: mailboxKey(row.assigneeEmail),
     ...(contact && { contact }),
     assigneeRole: row.assigneeRole,
     status: row.status,
@@ -954,6 +960,20 @@ export async function createManualOpportunity(input: ManualOpportunityInput) {
   return { ok: true as const, opportunity: toClientOpportunity(row as StoredOpportunity, profile.name) };
 }
 
+export async function getPsmDirectory() {
+  const { profile, db } = await currentIdentity();
+  if (!profile || profile.status !== "approved" || !profile.identityType.startsWith("huawei_"))
+    throw new Error("FORBIDDEN");
+  return readPsmDirectory(db, profile.id, profile.identityType === "huawei_admin");
+}
+
+export async function updatePsmDirectory(version: string, input: PsmChange) {
+  const { profile, db } = await currentIdentity();
+  if (!profile || profile.status !== "approved" || profile.identityType !== "huawei_admin")
+    throw new Error("FORBIDDEN");
+  return changePsmDirectory(db, env.DB, profile.id, version, input);
+}
+
 // Initialize the private directory once. A concurrent import cannot replace it.
 export async function importIndustryDirectory(raw: string) {
   const { profile } = await currentIdentity();
@@ -981,6 +1001,7 @@ export async function createLeadDistribution(input: {
   industryTags: string[];
   assigneeIds: string[];
   contacts?: DispatchContact[];
+  additionalContacts?: DispatchContact[];
   note?: string;
 }) {
   const { profile, db } = await currentIdentity();
@@ -999,16 +1020,22 @@ export async function createLeadDistribution(input: {
   const manual = input.contacts !== undefined;
   if (!manual && selectedOwners.some(owner => !directoryContact(owner).email)) throw new Error("ASSIGNEE_EMAIL_UNAVAILABLE");
   const contacts = dispatchContacts(manual ? input.contacts! : selectedOwners.map(directoryContact), assigneeIds);
+  const extras = input.additionalContacts ?? [];
+  if (!Array.isArray(extras) || extras.length > 50 || (extras.length && !manual)) throw new Error("INVALID_CONTACTS");
+  const recipients = [...contacts.values()];
+  for (const extra of extras) {
+    if (!extra || !assigneeIds.includes(extra.ownerId)) throw new Error("UNKNOWN_ASSIGNEE");
+    recipients.push(dispatchContacts([extra], [extra.ownerId]).get(extra.ownerId)!);
+  }
   const now = new Date();
   const requestNote = input.note?.trim() || "请确认该线索的方案匹配、参与空间、客户入口和下一步Owner。";
   // One assignment per mailbox, including a PSM covering multiple industry slots.
-  const uniqueOwners = new Map<string, (typeof selectedOwners)[number]>();
-  for (const owner of selectedOwners) {
-    const email = contacts.get(owner.id)!.email;
-    if (!uniqueOwners.has(email)) uniqueOwners.set(email, owner);
+  const uniqueOwners = new Map<string, DispatchContact>();
+  for (const contact of recipients) {
+    if (!uniqueOwners.has(contact.email)) uniqueOwners.set(contact.email, contact);
   }
-  const rows = [...uniqueOwners.values()].map(owner => {
-    const contact = contacts.get(owner.id)!;
+  const rows = [...uniqueOwners.values()].map(contact => {
+    const owner = selectedOwners.find(slot => slot.id === contact.ownerId)!;
     return {
       id: crypto.randomUUID(), actorId: profile.id,
       opportunityIds: JSON.stringify(opportunityIds), industryTags: JSON.stringify(industryTags),
@@ -1066,18 +1093,22 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
     .limit(8);
   const labels: Record<string, { text: string; tone: CollaborationActivityView["tone"] }> = {
     "opportunity.psm_feedback": { text: "提交了项目反馈", tone: "cyan" },
-    "opportunity.manual_created": { text: "新增了机会记录", tone: "green" },
-    "opportunity.eplus.converted": { text: "将线索转为 ePlus 机会点", tone: "green" },
+    "opportunity.manual_created": { text: "新增了线索记录", tone: "green" },
+    "opportunity.eplus.converted": { text: "将线索转入 ePlus", tone: "green" },
     "opportunity.eplus.updated": { text: "更新了 ePlus 归档信息", tone: "cyan" },
-    "opportunity.tracking.archived": { text: "将机会移入暂不跟踪", tone: "coral" },
-    "opportunity.tracking.restored": { text: "恢复机会跟踪", tone: "green" },
-    "opportunity.tracking.auto_archived_expired_milestone": { text: "系统按过期节点归档机会", tone: "coral" },
+    "opportunity.tracking.archived": { text: "将线索移入暂不跟踪", tone: "coral" },
+    "opportunity.tracking.restored": { text: "恢复线索跟踪", tone: "green" },
+    "opportunity.tracking.auto_archived_expired_milestone": { text: "系统按过期节点归档线索", tone: "coral" },
     "lead.confirmed": { text: "确认接收线索", tone: "green" },
     "lead.returned": { text: "退回线索并填写原因", tone: "coral" },
+    "psm.directory.save": { text: "更新了 PSM 清单", tone: "cyan" },
+    "psm.directory.merge": { text: "合并了 PSM 联系人", tone: "cyan" },
+    "psm.directory.delete": { text: "移除了 PSM 联系人", tone: "coral" },
+    "psm.directory.restore": { text: "恢复了 PSM 联系人", tone: "green" },
     "dispatch.directory.imported": { text: "导入行业责任人目录", tone: "green" },
-    "lead.distributed": { text: "发起机会协同分发", tone: "violet" },
-    "opportunity.partner.authorize": { text: "核准机会伙伴外发", tone: "green" },
-    "opportunity.partner.revoke": { text: "撤销机会伙伴外发", tone: "coral" },
+    "lead.distributed": { text: "发起线索协同分发", tone: "violet" },
+    "opportunity.partner.authorize": { text: "核准线索伙伴外发", tone: "green" },
+    "opportunity.partner.revoke": { text: "撤销线索伙伴外发", tone: "coral" },
     "partner_lock.start": { text: "建立了伙伴互锁", tone: "green" },
     "partner_lock.progress": { text: "更新了伙伴互锁进展", tone: "cyan" },
     "partner_lock.close": { text: "结束了伙伴互锁", tone: "coral" },
@@ -1104,10 +1135,98 @@ export async function getCollaborationActivity(): Promise<CollaborationActivityV
   });
 }
 
+// A PSM can finish one live assignment. Email copies alone grant read access,
+// never a platform-wide state change. Keep prior decisions and notes intact.
+export async function closePsmLead(
+  input: {
+    opportunityId: string;
+    distributionId: string;
+  } & ({ status: "archived"; reason: string } | { status: "eplus"; record: EPlusRecord }),
+) {
+  const { profile, db } = await currentIdentity();
+  if (
+    !profile ||
+    profile.identityType !== "psm" ||
+    profile.status !== "approved" ||
+    !profile.email ||
+    (profile.expiresAt && profile.expiresAt.getTime() <= Date.now())
+  )
+    throw new Error("FORBIDDEN");
+  const id = input.opportunityId;
+  if (!id || typeof id !== "string" || !input.distributionId || typeof input.distributionId !== "string")
+    throw new Error("INVALID_PROJECT");
+  let reason = "";
+  let eplus: EPlusRecord | undefined;
+  if (input.status === "archived") {
+    reason = typeof input.reason === "string" ? input.reason.trim() : "";
+    if (!reason || reason.length > 1000) throw new Error("ARCHIVE_REASON_REQUIRED");
+  } else if (input.status === "eplus") {
+    const parsed = validateEPlus(input.record);
+    if ("error" in parsed) return { ok: false as const, error: parsed.error };
+    const { code, name, phone, email, notes } = parsed.value;
+    eplus = { code, name, phone, email, notes };
+  } else throw new Error("INVALID_TRACKING_STATUS");
+
+  const [item] = await db
+    .select({ country: storedOpportunities.country, industry: storedOpportunities.industry })
+    .from(storedOpportunities)
+    .where(eq(storedOpportunities.id, id))
+    .limit(1);
+  if (!item || !inScope(scopeOf(profile), item)) throw new Error("FORBIDDEN");
+  const actor = profile.name || profile.email;
+  const eventId = crypto.randomUUID();
+  const now = Date.now();
+  // Recheck the grant, project classification, current recipient and tracking
+  // status in the transaction. Two PSMs cannot overwrite each other's results.
+  const [, result] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata,created_at)
+      SELECT ?,u.id,?,'opportunity',o.id,?,?
+      FROM lead_project_items d JOIN opportunities o ON o.id=d.project_id
+      JOIN users u ON u.id=? AND lower(trim(u.email))=lower(trim(d.assignee_email))
+      LEFT JOIN opportunity_tracking t ON t.opportunity_id=o.id
+      WHERE d.id=? AND o.id=? AND d.is_current=1 AND d.status IN ('pending','confirmed')
+        AND u.identity_type='psm' AND u.status='approved' AND u.email=? AND (u.expires_at IS NULL OR u.expires_at>?)
+        AND u.country_scope=? AND u.industry_scope=? AND o.country=? AND o.industry=?
+        AND (t.status IS NULL OR t.status='tracked')`,
+    ).bind(
+      eventId,
+      eplus ? "opportunity.eplus.converted" : "opportunity.tracking.archived",
+      JSON.stringify({ distributionId: input.distributionId, previousStatus: "tracked" }),
+      now,
+      profile.id,
+      input.distributionId,
+      id,
+      profile.email,
+      now,
+      profile.countryScope,
+      profile.industryScope,
+      item.country,
+      item.industry,
+    ),
+    env.DB.prepare(
+      `INSERT INTO opportunity_tracking(opportunity_id,status,reason,updated_by,updated_at)
+      SELECT entity_id,?,?,?,created_at FROM audit_logs WHERE id=?
+      ON CONFLICT(opportunity_id) DO UPDATE SET status=excluded.status, reason=excluded.reason,
+        updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
+    ).bind(input.status, eplus ? JSON.stringify({ v: 1, record: eplus }) : reason, actor, eventId),
+  ]);
+  if (!result.meta.changes) return { ok: false as const, error: "conflict" as const };
+  const row: OpportunityTrackingView = {
+    opportunityId: id,
+    status: input.status,
+    reason,
+    eplus,
+    updatedBy: actor,
+    updatedAt: new Date(now).toISOString(),
+  };
+  return { ok: true as const, row };
+}
+
 export async function getPsmWorkspace(): Promise<LeadDistributionView[]> {
   const { profile, db } = await currentIdentity();
   if (!profile) throw new Error("FORBIDDEN");
-  const { email, titles } = await psmAccess(env.DB,profile);
+  const { email, titles, tracking } = await psmAccess(env.DB,profile);
   const deliveries = await db.select().from(leadProjectItems)
     .where(sql`lower(trim(${leadProjectItems.assigneeEmail}))=${email}`)
     .orderBy(desc(leadProjectItems.requestedAt),desc(leadProjectItems.id));
@@ -1137,7 +1256,7 @@ export async function getPsmWorkspace(): Promise<LeadDistributionView[]> {
       requestNote:"", responseNote:"", slaHours:null, requestedBy:"", requestedAt:job.at.toISOString(), respondedAt:"",
     });
   }
-  return tasks.sort((a,b)=>b.requestedAt.localeCompare(a.requestedAt));
+  return queueTasks(tasks, tracking).sort((a,b)=>b.requestedAt.localeCompare(a.requestedAt));
 }
 
 export async function getPsmProjects(ids: string[]) {
@@ -1228,7 +1347,9 @@ export async function respondLeadDistribution(input: {
   const [, result] = await env.DB.batch([
     env.DB.prepare(`INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata,created_at)
       SELECT ?, ?, ?, 'lead_distribution', id, ?, ? FROM lead_project_items
-      WHERE id=? AND project_id=? AND assignee_email=? AND is_current=1 AND status='pending'`)
+      WHERE id=? AND project_id=? AND assignee_email=? AND is_current=1 AND status='pending'
+        AND NOT EXISTS (SELECT 1 FROM opportunity_tracking t WHERE t.opportunity_id=lead_project_items.project_id
+          AND t.status IN ('eplus','archived'))`)
       .bind(eventId, profile.id, `lead.${status}`,
         JSON.stringify({ assigneeId: row.assigneeId, opportunityIds: [projectId] }), now.getTime(),
         row.id, projectId, row.assigneeEmail),

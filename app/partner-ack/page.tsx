@@ -26,7 +26,7 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
       <section className="partner-ack-shell error">
         <span className="section-kicker">PARTNER SAFE LINK</span>
         <h1>{tr(requestedLang, "线索链接无效或已过期", "Invalid or expired lead link")}</h1>
-        <p>{tr(requestedLang, "烦请联系华为伙伴经理获取新的项目链接，感谢您的理解。", "Please contact the Huawei partner manager for a new MTL content or opportunity link.")}</p>
+        <p>{tr(requestedLang, "烦请联系华为伙伴经理获取新的项目链接，感谢您的理解。", "Please contact the Huawei partner manager for a new MTL content or lead link.")}</p>
       </section>
     </main>;
   }
@@ -44,7 +44,7 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
         <div>
           <span className="section-kicker">IRAQ MSSD · PARTNER SAFE BRIEF</span>
           <h1>{tr(lang, "伙伴线索确认", "Partner lead confirmation")}</h1>
-          <p>{tr(lang, "感谢您查阅项目。烦请告知贵公司是否有意参与，以及希望我们提供哪些支持。", "Thank you for reviewing these opportunities. Could you please let us know if you are interested and how we can help?")}</p>
+          <p>{tr(lang, "感谢您查阅项目。烦请告知贵公司是否有意参与，以及希望我们提供哪些支持。", "Thank you for reviewing these leads. Could you please let us know if you are interested and how we can help?")}</p>
         </div>
         <div className="ack-status-card">
           <small>{tr(lang, "期待您在此日期前反馈", "We would appreciate your feedback by")}</small>
@@ -59,7 +59,7 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
         <div className="ack-completion-copy">
           <span>{tr(lang, "伙伴协同状态", "Partner collaboration status")}</span>
           <h2>{tr(lang, "伙伴协同已完成", "Partner collaboration completed")}</h2>
-          <p>{tr(lang, "您已成功接收该机会包，确认结果已经同步至华为后台，无需重复提交。", "You have successfully received this opportunity package. The confirmation is synchronized to the Huawei backend; no further submission is required.")}</p>
+          <p>{tr(lang, "您已成功接收该线索包，确认结果已经同步至华为后台，无需重复提交。", "You have successfully received this lead package. The confirmation is synchronized to the Huawei backend; no further submission is required.")}</p>
           <div className="ack-completion-facts">
             <div><small>{tr(lang, "确认时间", "Confirmed at")}</small><strong>{confirmedAtLabel}</strong></div>
             <div><small>{tr(lang, "协同状态", "Collaboration status")}</small><strong>{tr(lang, "已接收并开始跟进", "Received and follow-up started")}</strong></div>
@@ -75,7 +75,7 @@ export default async function PartnerAckPage({ searchParams }: { searchParams?: 
         <div>
           <span>{tr(lang, "伙伴回执", "Partner acknowledgement")}</span>
           <strong>{alreadyConfirmed ? tr(lang, "感谢您确认收到项目信息", "Thank you for confirming receipt") : tr(lang, "烦请确认是否收到项目信息", "Please confirm receipt when convenient")}</strong>
-          <p>{tr(lang, "确认后，推送记录会显示确认人、确认时间、SLA状态和对应机会包。", "After confirmation, the push record shows confirmer, confirmation time, SLA status and the related opportunity pack.")}</p>
+          <p>{tr(lang, "确认后，推送记录会显示确认人、确认时间、SLA状态和对应线索包。", "After confirmation, the push record shows confirmer, confirmation time, SLA status and the related lead pack.")}</p>
         </div>
         {alreadyConfirmed ? <div className="ack-success-mini">
           <b>{tr(lang, "已完成", "Completed")}</b>
