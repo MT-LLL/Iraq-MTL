@@ -41,14 +41,16 @@ test("command dashboard keeps solution fit and live feed language-isolated", asy
     read("../app/localization.ts"),
   ]);
 
-  assert.match(consoleSource, /Opportunity distribution by sector/);
+  assert.match(consoleSource, /Lead distribution by sector/);
   assert.match(consoleSource, /Government \/ Digital Government/);
   assert.match(consoleSource, /Oil & Gas \/ Petrochemicals/);
   assert.match(consoleSource, /Power \/ New Energy/);
   assert.match(consoleSource, /Healthcare \/ Finance/);
   assert.match(consoleSource, /Collaboration feed/);
   assert.match(consoleSource, /Partner receipts/);
-  assert.match(consoleSource, /item\.action\.replace/);
+  assert.match(consoleSource, /item\.action\s*\.replace/);
+  assert.match(consoleSource, /updated the PSM directory/);
+  assert.match(consoleSource, /converted a lead to ePlus/);
   assert.match(consoleSource, /new Date\(item\.time\)/);
   assert.doesNotMatch(consoleSource, /<h2>行业 × 方案热度<\/h2>/);
   assert.doesNotMatch(consoleSource, /<h2>协同动态<\/h2>/);
@@ -70,7 +72,7 @@ test("adds issue-by-issue release notes for every data refresh", async () => {
   assert.match(consoleSource, /en: "Release Notes"/);
   assert.match(consoleSource, /function UpdatesView/);
   assert.match(consoleSource, /refreshRuns\.map/);
-  assert.match(consoleSource, /Opportunity Refresh Digest/);
+  assert.match(consoleSource, /Lead Refresh Digest/);
   assert.match(consoleSource, /run\.newLeadCount/);
   assert.match(consoleSource, /run\.updatedLeadCount/);
   assert.match(dataSource, /export type ReleaseUpdate/);
@@ -157,12 +159,13 @@ test("supports audited email delivery without a separate navigation tab", async 
   assert.match(consoleSource, /EMAIL PUSH CENTER/);
   assert.match(consoleSource, /sendEmailPackage/);
   assert.match(consoleSource, /channel: "email"/);
-  assert.match(consoleSource, /选择全量机会点/);
-  assert.match(consoleSource, /Select all opportunities/);
-  assert.match(consoleSource, /All opportunities are selected by default/);
-  assert.match(consoleSource, /localText\(lang, action\.horizon, "Timing to be confirmed"\)/);
-  assert.match(consoleSource, /localText\(lang, action\.text, "Action to be verified"\)/);
-  assert.match(consoleSource, /localText\(lang, action\.owner, "owner to be assigned"\)/);
+  assert.match(consoleSource, /选择全量线索/);
+  assert.match(consoleSource, /Select all leads/);
+  assert.match(consoleSource, /All leads are selected by default/);
+  assert.match(consoleSource, /opportunityDetails\(original, lang\)/);
+  assert.match(localization, /localText\(lang, action\.horizon, "Timing to be confirmed"\)/);
+  assert.match(localization, /localText\(lang, action\.text, "Action to be verified"\)/);
+  assert.match(localization, /localText\(lang, action\.owner, action\.owner\)/);
   assert.match(consoleSource, /selectAllOpportunities/);
   assert.match(consoleSource, /rankedItems\.map/);
   assert.match(consoleSource, /recordPush\(\{ audience, channel: "email", recipient, opportunityIds: items\.map\(item => item\.id\), partners, lang: language \}\)/);
@@ -405,15 +408,20 @@ test("partner collaboration links real receipts to the lock register without rec
   assert.match(ledger, /savePartnerLock/);
 });
 
-test("scheduled collection runs through the three collectors, not mock Worker events", async () => {
+test("each opportunity collector runs once daily at 08:30 Baghdad while reports stay weekly", async () => {
   for (const name of ["meed-weekly-ingest","telegram-tender-radar","iraq-government-ingest"]) {
     const workflow = await read("../.github/workflows/" + name + ".yml");
     assert.match(workflow, /workflow_dispatch/);
-    assert.match(workflow, /cron:/);
+    const schedules = [...workflow.matchAll(/^ *- +cron: +(.+)$/gm)].map((match) => match[1].trim());
+    assert.match(workflow, /^  schedule:$/m);
+    assert.deepEqual(schedules, ['"30 5 * * *"'], name);
+    assert.doesNotMatch(workflow, /timezone:/);
+    assert.match(workflow, /cancel-in-progress: false/);
   }
   const worker = await read("../worker/index.ts");
   const actions = await read("../app/actions.ts");
   assert.match(worker, /recordScheduledWeeklyReports/);
+  assert.match(await read("../wrangler.toml"), /crons = \["0 4 \* \* 1"\]/);
   assert.doesNotMatch(worker, /recordScheduledSourceScan|INSERT INTO source_scan_runs/);
   assert.doesNotMatch(actions, /runWeeklySourceScan|insert\(sourceScanRuns\)/);
   assert.match(await read("../app/OpsConsole.tsx"), /Refresh results/);
@@ -432,9 +440,8 @@ test("wires GitHub Actions MEED web-login ingestion into the platform", async ()
     read("../app/globals.css"),
   ]);
 
-  assert.match(workflow, /MEED Weekly Ingest/);
+  assert.match(workflow, /MEED Daily Ingest/);
   assert.match(workflow, /workflow_dispatch/);
-  assert.match(workflow, /20 4 \* \* 1/);
   assert.match(workflow, /MEED_USERNAME: \$\{\{ secrets\.MEED_USERNAME \}\}/);
   assert.match(workflow, /MEED_PASSWORD: \$\{\{ secrets\.MEED_PASSWORD \}\}/);
   assert.match(workflow, /MEED_INGEST_TOKEN: \$\{\{ secrets\.MEED_INGEST_TOKEN \}\}/);
@@ -518,7 +525,7 @@ test("ingests the latest MEED Levant delta and supports custom-header export", a
   assert.match(consoleSource, /available fields are role-controlled/);
   assert.match(consoleSource, /Export CSV/);
   assert.match(consoleSource, /Export Excel/);
-  assert.match(consoleSource, /LEVANT OPPORTUNITY MAP/);
+  assert.match(consoleSource, /LEVANT LEAD MAP/);
   assert.match(styles, /\.export-columns/);
   assert.match(styles, /\.latest-ingestion-card/);
 });
@@ -632,7 +639,7 @@ test("supports audited manual opportunity entry into D1 and the live radar", asy
   ]);
 
   assert.match(consoleSource, /function ManualImportModal/);
-  assert.match(consoleSource, /手工录入机会/);
+  assert.match(consoleSource, /手工录入线索/);
   assert.match(consoleSource, /setManualOpportunities/);
   assert.match(actions, /export async function createManualOpportunity/);
   assert.match(actions, /opportunity\.manual_created/);
@@ -730,7 +737,7 @@ test("exports opportunities with the internal response import template", async (
   assert.match(consoleSource, /readOnly/);
   assert.match(consoleSource, /defaultSelected:false/);
   assert.match(consoleSource, /column\.value\(item,lang\)/);
-  assert.match(consoleSource, /value:\(item,lang\)=>lang==="zh"\?item\.title:item\.titleEn/);
+  assert.match(consoleSource, /value:\(item,lang\)=>opportunityTitle\(item,lang\)/);
   assert.match(templateSource, /Government & Public Services/);
   assert.match(templateSource, /Oil & Gas/);
   assert.match(templateSource, /Huawei Cloud/);

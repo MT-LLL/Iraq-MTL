@@ -33,6 +33,23 @@ function setup(t, name) {
   return { sql, send, count };
 }
 
+test("the next collection is anchored to Baghdad mornings across weekends and date boundaries", (t) => {
+  const { load } = fixture(t);
+  const { nextCollectionAt, formatCollectionTime, collectionSchedule } = load("./app/collection-schedule");
+  for (const [finish, expected] of [
+    ["2026-12-25T05:29:59.999Z", "2026-12-25T05:30:00Z"],
+    ["2026-12-25T05:30:00Z", "2026-12-26T05:30:00Z"],
+    ["2026-12-26T12:18:00Z", "2026-12-27T05:30:00Z"],
+    ["2026-12-27T23:45:00Z", "2026-12-28T05:30:00Z"],
+    ["2026-12-31T21:00:00Z", "2027-01-01T05:30:00Z"],
+  ]) {
+    assert.equal(nextCollectionAt(Date.parse(finish)), Date.parse(expected));
+    for (const lang of ["zh", "en"]) assert.match(formatCollectionTime(expected, lang), /08:30$/);
+  }
+  assert.match(collectionSchedule.schedule, /每天 08:30/);
+  assert.match(collectionSchedule.scheduleEn, /Daily at 08:30 Baghdad/);
+});
+
 for (const name of Object.keys(sources)) {
   test(name + " returns the original receipt for retries and rejects run ID conflicts", async (t) => {
     const { send, count, sql } = setup(t, name);
@@ -41,6 +58,9 @@ for (const name of Object.keys(sources)) {
     assert.equal(result.inserted, 1);
     assert.deepEqual(await b.json(), result);
     assert.equal((await send({ records: [] })).status, 409);
+    const run = sql.prepare("SELECT finished_at, next_run_at FROM source_scan_runs WHERE id='batch'").get();
+    assert.ok(run.next_run_at > run.finished_at && run.next_run_at <= run.finished_at + 86_400_000);
+    assert.equal(new Date(run.next_run_at).toISOString().slice(11), "05:30:00.000Z");
     for (const table of ["opportunities", "source_scan_runs", "audit_logs"]) assert.equal(count(table), 1);
     sql.exec("UPDATE opportunities SET created_at=1234567890000");
     assert.equal((await send({ runId: "next" })).status, 200);

@@ -1,3 +1,4 @@
+import { collectionSchedule } from "./collection-schedule";
 import { autoReleaseUpdate } from "./generated-release-note";
 
 export type Priority = "P0" | "P1" | "P2" | "WATCH";
@@ -195,16 +196,16 @@ export const marketingContentLibrary: MarketingContent[] = [
   {
     id: "MTL-IQ-OPP-001",
     type: "opportunity",
-    title: "P0/P1重点机会伙伴协同包",
+    title: "P0/P1重点线索伙伴协同包",
     titleEn: "P0/P1 priority opportunity partner package",
     country: "三国",
     industry: "政府 / 油气 / 电力 / 交通",
     audience: "partner",
     status: "ready",
     owner: "MSSD Marketing Team",
-    source: "机会雷达自动生成",
+    source: "线索雷达自动生成",
     updated: "2026-09-05",
-    summary: "面向伙伴输出脱敏后的重点机会摘要、公开里程碑、采购入口、方案方向和7天反馈动作。",
+    summary: "面向伙伴输出脱敏后的重点线索摘要、公开里程碑、采购入口、方案方向和7天反馈动作。",
     summaryEn: "Provides partners with redacted priority opportunity summaries, public milestones, procurement entries, solution directions and 7-day feedback actions.",
     relatedSolutions: ["CloudEngine / NetEngine", "Huawei Cloud Stack", "OceanStor", "eSight", "Digital Energy"],
     recommendedAction: "按伙伴国家与行业能力批量推送，并在SLA看板跟踪确认回执。",
@@ -1104,15 +1105,14 @@ export const sourceConnectorConfig = {
     projectSearchUrl: "https://premium.meedprojects.com/Projects?recordType=Projects&Location=4000013-4000014-4000016&ProjectFields=MEEDTitle-ProfileType-MEEDCountry-Industry-MEEDStage-LastUpdatedOnString-ProjectValue-MainContractAward-MainContractCompletion",
     envKeys: ["MEED_EXPORT_CSV_URL", "MEED_API_BASE_URL", "MEED_API_KEY", "MEED_USERNAME", "MEED_PASSWORD", "MEED_SESSION_COOKIE", "MEED_AUTH_MODE", "MEED_INGEST_TOKEN", "MEED_INGEST_ENDPOINT", "MEED_PROJECT_SEARCH_URL", "MEED_USERNAME_SELECTOR", "MEED_PASSWORD_SELECTOR", "MEED_LOGIN_BUTTON_SELECTOR"],
     supportedImportFiles: ["ProjectListingExport.xlsx", "CompanyProjectsExport.xlsx", "ProjectContactsExport.xlsx"],
-    note: "GitHub Actions每周使用Playwright登录MEED并下载Excel，再通过/api/meed-ingest写回平台。若MEED触发验证码、MFA或许可限制，采集会失败并上传截图/日志供人工处理。",
-    noteEn: "GitHub Actions uses Playwright weekly to log in to MEED, download Excel, and sync back through /api/meed-ingest. If CAPTCHA, MFA or licensing restrictions are triggered, the run fails with screenshots/logs for manual handling.",
+    note: "GitHub Actions 每天使用 Playwright 登录 MEED 并下载 Excel，再通过/api/meed-ingest写回平台。若MEED触发验证码、MFA或许可限制，采集会失败并上传截图/日志供人工处理。",
+    noteEn: "GitHub Actions uses Playwright daily to log in to MEED, download Excel, and sync back through /api/meed-ingest. If CAPTCHA, MFA or licensing restrictions are triggered, the run fails with screenshots/logs for manual handling.",
   },
   githubActionsCollector: {
     status: "已创建工作流",
     statusEn: "Workflow created",
-    workflow: ".github/workflows/meed-weekly-ingest.yml",
-    schedule: "每周一 07:20 Baghdad",
-    scheduleEn: "Every Monday 07:20 Baghdad",
+    workflow: "MEED Daily Ingest",
+    ...collectionSchedule,
     ingestApi: "/api/meed-ingest",
     script: "scripts/meed-github-ingest.mjs",
     requiredSecrets: ["MEED_USERNAME", "MEED_PASSWORD", "MEED_INGEST_TOKEN", "MEED_INGEST_ENDPOINT"],
@@ -1123,9 +1123,8 @@ export const sourceConnectorConfig = {
   telegramTenderRadar: {
     status: "已创建日扫工作流",
     statusEn: "Daily workflow created",
-    workflow: ".github/workflows/telegram-tender-radar.yml",
-    schedule: "每日 08:10 Baghdad",
-    scheduleEn: "Daily 08:10 Baghdad",
+    workflow: "Telegram Tender Radar",
+    ...collectionSchedule,
     ingestApi: "/api/telegram-ingest",
     script: "scripts/telegram-tender-ingest.mjs",
     channels: ["inainaiq", "IraqiPMOEng", "rudawdigital", "Petranews", "royatv", "AlMamlakaTV", "MTVLebanonNews", "LBCI_NEWS", "Aljadeedtelegram"],
@@ -1184,7 +1183,7 @@ export const sourceCoverage = {
     { name: "EU International Partnerships", country: "Levant", countryEn: "Levant", priority: "P1", status: "已纳入监控", statusEn: "Monitored", mode: "欧盟外援、技术援助、数字化和公共治理项目", modeEn: "EU external aid, technical assistance, digitalization and public governance projects", url: "https://international-partnerships.ec.europa.eu/funding-and-technical-assistance/looking-funding/tenders_en" },
     { name: "GIZ Iraq Tenders", country: "伊拉克", countryEn: "Iraq", priority: "P1", status: "已纳入监控", statusEn: "Monitored", mode: "伊拉克本地采购、数字化、能源、咨询和设备", modeEn: "Iraq local procurement, digitalization, energy, consulting and equipment", url: "https://www.giz.de/en/regions/asia/iraq/tenders" },
     { name: "AFD / dgMarket", country: "约旦", countryEn: "Jordan", priority: "P2", status: "补漏监控", statusEn: "Gap monitoring", mode: "水务、能源、城市基础设施等法国融资项目", modeEn: "French-financed water, energy and urban-infrastructure projects", url: "https://www.dgmarket.com/" },
-    { name: "Huawei Enterprise Products & Solutions", country: "Global", countryEn: "Global", priority: "目录", status: "已纳入匹配目录", statusEn: "Added to matching catalog", mode: "产品/方案官方目录，用于机会点方案映射", modeEn: "Official product/solution catalog for opportunity-to-solution mapping", url: huaweiProductsSourceUrl },
+    { name: "Huawei Enterprise Products & Solutions", country: "Global", countryEn: "Global", priority: "目录", status: "已纳入匹配目录", statusEn: "Added to matching catalog", mode: "产品/方案官方目录，用于线索方案映射", modeEn: "Official product/solution catalog for opportunity-to-solution mapping", url: huaweiProductsSourceUrl },
     { name: "Telegram Tender Radar", country: "三国", countryEn: "Iraq/Jordan/Lebanon", priority: "P1", status: "已创建自动采集", statusEn: "Automated collector created", mode: "公开频道 + 可选Bot API；只识别招标、采购、授标、延期、澄清和供应商注册", modeEn: "Public channels plus optional Bot API; only detects tender, procurement, award, extension, clarification and supplier registration", url: "https://t.me/s/inainaiq" },
     { name: "Telegram Lebanon Tender Pack", country: "黎巴嫩", countryEn: "Lebanon", priority: "P1", status: "已纳入招投标雷达", statusEn: "Added to tender radar", mode: "MTV / LBCI / Al Jadeed；只抽取招采公告、采购入口、授标和延期信息", modeEn: "MTV / LBCI / Al Jadeed; extracts procurement notices, tender entries, awards and extensions only", url: "https://t.me/s/MTVLebanonNews" },
     { name: "Telegram Jordan Tender Pack", country: "约旦", countryEn: "Jordan", priority: "P1", status: "已纳入招投标雷达", statusEn: "Added to tender radar", mode: "Petra / Roya / Al Mamlaka；只抽取JONEPS/GTD/部委招采相关消息", modeEn: "Petra / Roya / Al Mamlaka; extracts JONEPS/GTD/ministry procurement messages only", url: "https://t.me/s/Petranews" },
@@ -1243,9 +1242,9 @@ export const opportunityRadarLayers = [
 
 export const sourceScanCadencePlan = [
   { cadence: "每2小时", cadenceEn: "Every 2 hours", sources: "Lebanon PPA / NEPCO / CDR", reason: "结构化程度高，能及时抓到截止日、延期和合同动作", reasonEn: "Highly structured sources; fast detection of deadlines, extensions and contract actions" },
-  { cadence: "每日3—4次", cadenceEn: "3–4 times daily", sources: "JONEPS / ITP / 伊拉克部委", reason: "动态系统和分散站点漏标风险高，需要高频补漏", reasonEn: "Dynamic systems and fragmented sites have higher missed-bid risk and need frequent gap checks" },
-  { cadence: "每日", cadenceEn: "Daily", sources: "Telegram Tender Radar", reason: "用于捕捉公开频道里的招标、授标、延期和澄清公告，再回链MEED/官方招标源验证", reasonEn: "Captures tender, award, extension and clarification notices from public channels before validation against MEED/official tender sources" },
-  { cadence: "每周", cadenceEn: "Weekly", sources: "MEED / World Bank / EBRD / EU / GIZ / dgMarket", reason: "用于生命周期、资金路径、融资项目和跨源验证", reasonEn: "Lifecycle, funding route, financed projects and cross-source validation" },
+  { cadence: "每日3—4次", cadenceEn: "3–4 times daily", sources: "JONEPS / ITP", reason: "动态系统和分散站点漏标风险高，需要高频补漏", reasonEn: "Dynamic systems and fragmented sites have higher missed-bid risk and need frequent gap checks" },
+  { cadence: collectionSchedule.schedule, cadenceEn: collectionSchedule.scheduleEn, sources: "MEED Projects / Telegram Tender Radar / Iraq Government", reason: "同步项目进展、公开频道招标线索和伊拉克政府采购公告", reasonEn: "Collect project updates, public tender signals and Iraqi government notices" },
+  { cadence: "每周", cadenceEn: "Weekly", sources: "World Bank / EBRD / EU / GIZ / dgMarket", reason: "用于生命周期、资金路径、融资项目和跨源验证", reasonEn: "Lifecycle, funding route, financed projects and cross-source validation" },
   { cadence: "实时/人工", cadenceEn: "Real-time/manual", sources: "伙伴报备 / 邮件回执 / Google Sheet", reason: "补真实联系人、客户关系、伙伴能力和销售动作", reasonEn: "Enrich real contacts, customer access, partner capability and sales actions" },
 ];
 
@@ -1258,9 +1257,9 @@ export const sourceKeywordLibrary = {
 };
 
 export const enrichmentSourcePlaybook = [
-  { layer: "项目发现", source: "MEED Projects", country: "三国", fields: "项目生命周期、项目额、业主/顾问/EPC角色链、联系人电话", cadence: "每周/手工导出", use: "发现大项目和提前培育窗口" },
+  { layer: "项目发现", source: "MEED Projects", country: "三国", fields: "项目生命周期、项目额、业主/顾问/EPC角色链、联系人电话", cadence: collectionSchedule.schedule, use: "发现大项目和提前培育窗口" },
   { layer: "真实招标", source: "Iraq ITP / Jordan JONEPS / Lebanon PPA", country: "三国", fields: "采购编号、截标日期、采购单位、文件下载、澄清、延期、授标", cadence: "每日", use: "确认是否可投、是否需要伙伴快速响应" },
-  { layer: "行业业主", source: "Oil / Electricity / MEMR / SRC / SOMO / CDR", country: "三国", fields: "行业专项招标、技术范围、联系人、标书费、保证金", cadence: "每日-每周", use: "补油气、电力、交通、水务等垂直行业机会" },
+  { layer: "行业业主", source: "Oil / Electricity / MEMR / SRC / SOMO / CDR", country: "三国", fields: "行业专项招标、技术范围、联系人、标书费、保证金", cadence: "每日-每周", use: "补油气、电力、交通、水务等垂直行业线索" },
   { layer: "运营商/ISP", source: "Ogero / Touch / Alfa / MPT / Lebanon PPA buyer pages", country: "黎巴嫩", fields: "固网ISP、移动网络、光纤接入、传输、CPE/ONT、云资源、网络维护、数据中心", cadence: "每日-每周", use: "捕捉Ogero等运营商CT/IT扩容、设备替换、云化与运维机会" },
   { layer: "资金与规则", source: "World Bank / EBRD / UNGM / IsDB / EU", country: "三国", fields: "融资来源、采购方法、合格国家、短名单、授标结果", cadence: "每周", use: "判断资金成熟度、合规风险和国际竞争态势" },
   { layer: "伙伴线索", source: "伙伴报备 / 邮件推送反馈 / Google Sheet", country: "三国", fields: "真实联系人、客户关系、伙伴能力、跟进记录", cadence: "实时/人工维护", use: "补齐销售动作、Owner和互锁有效期" },
@@ -1341,7 +1340,7 @@ export const releaseV2: ReleaseUpdate = {
   id: "V2.0",
   period: "大版本更新",
   periodEn: "Major release",
-  title: "从机会发现到伙伴跟进与赢单归档",
+  title: "从线索发现到伙伴跟进与赢单归档",
   titleEn: "From opportunity discovery to partner follow-up and deal outcomes",
   publishedAt: "2026-12-22",
   dataSource: "MTL 平台版本记录",
@@ -1349,12 +1348,12 @@ export const releaseV2: ReleaseUpdate = {
   status: "published",
   stats: [],
   highlights: [
-    "机会雷达可按首次入库日期筛选。转入 ePlus 归档后，可标记待确认、已赢单或未赢单。",
+    "线索雷达可按首次入库日期筛选。转入 ePlus 归档后，可标记待确认、已赢单或未赢单。",
     "经营总览可按分发状态查看项目，分发前可修改接收人的姓名、邮箱和电话。",
     "伙伴推送支持直接填写邮箱、核验外发许可并查看回执。确认后可按项目建立互锁，记录工作包和跟进进展。",
   ],
   highlightsEn: [
-    "Filter the radar by date added. Mark archived ePlus opportunities as pending, won or lost.",
+    "Filter the radar by date added. Mark archived ePlus records as pending, won or lost.",
     "Open projects by dispatch status and edit the recipient’s name, email and phone before sending.",
     "Enter a partner email, verify sharing rights and view feedback. Confirmed projects can be linked to a work package and progress history.",
   ],
@@ -1420,7 +1419,7 @@ export const releaseUpdateLog: ReleaseUpdate[] = [
     id: "ISSUE-2026-W36",
     period: "第36周 · 2026-09-01—2026-09-05",
     periodEn: "Week 36 · 2026-09-01—2026-09-05",
-    title: "MEED最新三国线索补充与重点机会升级",
+    title: "MEED最新三国线索补充与重点线索升级",
     titleEn: "Latest MEED three-country lead refresh and priority opportunity upgrade",
     publishedAt: "2026-09-05 18:55 Baghdad",
     dataSource: "MEED ProjectListingExport-05-09-26-16-04-28.xlsx + Projects with Roles",
@@ -1433,7 +1432,7 @@ export const releaseUpdateLog: ReleaseUpdate[] = [
       { label: "本窗增量", labelEn: "Window delta", value: "27", note: "$19.95B净值", noteEn: "$19.95B net value" },
     ],
     highlights: [
-      "新增13个高价值候选进入机会雷达，覆盖油气、电力、水务、交通与黎巴嫩新能源。",
+      "新增13个高价值候选进入线索雷达，覆盖油气、电力、水务、交通与黎巴嫩新能源。",
       "补齐MEED角色链中的业主、顾问、承包商、融资方和机构电话；缺失邮箱不伪造，标记为待补齐。",
       "更新LERA 350MW Solar PV + 1000MW BESS IPP项目信息，并纳入P1新能源经营视图。",
     ],
@@ -1450,7 +1449,7 @@ export const releaseUpdateLog: ReleaseUpdate[] = [
     ],
     platformUpdates: [
       "首页经营数字已同步最新审计口径。",
-      "机会雷达新增MEED高价值候选，并与联系人/角色链联动。",
+      "线索雷达新增MEED高价值候选，并与联系人/角色链联动。",
       "邮件推送、伙伴回执和Response模板导出测试继续保持通过。",
       "新增本栏目，用于沉淀每一期数据更新、功能更新和下一步动作。",
     ],
@@ -1463,7 +1462,7 @@ export const releaseUpdateLog: ReleaseUpdate[] = [
     nextActions: [
       "把MEED账号/API/导出源纳入受控凭据，减少手工导出依赖。",
       "对P1项目补齐截标日、采购入口、技术规格、EPC/顾问链和真实联系人。",
-      "将本期P1机会按行业标签批量分发给解决方案经理和伙伴经理确认。",
+      "将本期P1线索按行业标签批量分发给解决方案经理和伙伴经理确认。",
     ],
     nextActionsEn: [
       "Move MEED account/API/export feed into controlled credentials to reduce manual export dependency.",

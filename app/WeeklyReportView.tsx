@@ -11,7 +11,7 @@ import {
 } from "./actions";
 type Props = { lang: "zh" | "en"; emailReady: boolean; onToast: (s: string) => void };
 import { LanguageSwitch } from "./LanguageSwitch";
-import { reportMetrics, renderReport } from "./report-render";
+import { englishReviewFields, reportMetrics, renderReport } from "./report-render";
 import { previousBaghdadWeek } from "./report-period";
 type Project = WeeklyReportSnapshot["topOpportunities"][number];
 export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
@@ -40,6 +40,7 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
     [searchingSlot, setSearchingSlot] = useState<number | null>(null);
   const t = (zh: string, en: string) => (language === "zh" ? zh : en);
   const metrics = snapshot ? reportMetrics(snapshot, audience, language) : [];
+  const review = snapshot && language === "en" && audience === "internal" ? englishReviewFields(snapshot) : [];
   const request = useRef(0);
   const searches = useRef<Record<number, number>>({});
   const drafts = useRef<Partial<Record<"en" | "zh", WeeklyReportSnapshot>>>({});
@@ -69,14 +70,14 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
       if (request.current !== version || searches.current[index] !== n) return;
       setSearchResults((current) => ({ ...current, [index]: results }));
     } catch (e) {
-      onToast(e instanceof Error ? e.message : "Opportunity search failed");
+      onToast(e instanceof Error ? e.message : "Lead search failed");
     } finally {
       setSearchingSlot((current) => (current === index ? null : current));
     }
   };
   const selectTop5 = (index: number, item: Project) => {
     if (snapshot?.topOpportunities.some((existing, slot) => slot !== index && existing.id === item.id)) {
-      onToast(t("同一机会点不能重复选择", "An opportunity can only be selected once"));
+      onToast(t("同一线索不能重复选择", "A lead can only be selected once"));
       return;
     }
     setSnapshot((current) => {
@@ -140,7 +141,7 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
           : snapshot;
       return renderReport(current, audience, language);
     } catch {
-      onToast(t("导出失败，请重新生成并核对所选机会", "Refresh and review the selection before exporting"));
+      onToast(t("导出失败，请重新生成并核对所选线索", "Refresh and review the selection before exporting"));
     }
   };
   const [historyError, setHistoryError] = useState(false);
@@ -316,11 +317,11 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
       <div className="view-intro">
         <div>
           <span className="section-kicker">WEEKLY OPERATIONS REPORT</span>
-          <h1>{t("伊拉克市场机会运营周报", "Iraq Market Opportunity Weekly Report")}</h1>
+          <h1>{t("伊拉克市场线索运营周报", "Iraq Weekly Lead Report")}</h1>
           <p>
             {t(
-              "机会库、关键项目、邮件推送与伙伴响应的每周经营简报。",
-              "Weekly summary of opportunities, key projects, email distribution and partner responses.",
+              "线索库、关键项目、邮件推送与伙伴响应的每周经营简报。",
+              "Weekly summary of leads, key projects, email distribution and partner responses.",
             )}
           </p>
         </div>
@@ -370,8 +371,8 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
       {snapshot ? (
         <div className="weekly-report-paper">
           <header>
-            <span>IRAQ MTL · OPPORTUNITY COMPASS</span>
-            <h2>{t("伊拉克市场机会运营周报", "Iraq Market Opportunity Weekly Report")}</h2>
+            <span>IRAQ MTL · LEAD COMPASS</span>
+            <h2>{t("伊拉克市场线索运营周报", "Iraq Weekly Lead Report")}</h2>
             <p>
               {snapshot.weekStart} — {snapshot.weekEnd}
             </p>
@@ -401,7 +402,7 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
               />
             </section>
           )}
-          <h3 className="weekly-report-section-title">{t("本周重点机会 Top 5", "Top 5 Key Opportunities")}</h3>
+          <h3 className="weekly-report-section-title">{t("本周重点线索 Top 5", "Top 5 Key Leads")}</h3>
           <div className="weekly-report-top5">
             {Array.from(
               { length: 5 },
@@ -422,12 +423,12 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
                 <div className="weekly-report-rank">{String(i + 1).padStart(2, "0")}</div>
                 <div className="weekly-report-opportunity-content">
                   <label className="weekly-report-edit-field">
-                    <span>{t("搜索并选择机会点", "Search and select an opportunity")}</span>
+                    <span>{t("搜索并选择线索", "Search and select a lead")}</span>
                     <input
                       value={searchQueries[i] || ""}
                       onChange={(e) => void searchTop5(i, e.target.value)}
                       placeholder={t(
-                        "输入项目名称、国家、行业或机会编号（至少2个字符）",
+                        "输入项目名称、国家、行业或线索编号（至少2个字符）",
                         "Search title, country, industry or ID (2+ characters)",
                       )}
                     />
@@ -452,16 +453,16 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
                         <b>{x.title}</b>
                         {audience === "internal" && (
                           <span className="weekly-report-owner-line">
-                            {t("责任人", "Owner")}：{x.owner || t("待指定", "Unassigned")}
+                            {t("责任人：", "Owner: ")}{x.owner || t("待指定", "Unassigned")}
                           </span>
                         )}
                         <div className="weekly-report-key-meta">
                           <span>
-                            {t("截止日期", "Deadline")}：{x.deadline || t("待公布", "TBD")}
+                            {t("截止日期：", "Deadline: ")}{x.deadline || t("待公布", "TBD")}
                           </span>
                           {audience === "internal" && x.score !== undefined && (
                             <span>
-                              {t("评分", "Score")}：{x.score}/100
+                              {t("评分：", "Score: ")}{x.score}/100
                             </span>
                           )}
                         </div>
@@ -522,7 +523,7 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
                           className="weekly-report-clear-selection"
                           onClick={() => clearTop5(i)}
                         >
-                          {t("移除此机会点", "Remove selection")}
+                          {t("移除此线索", "Remove selection")}
                         </button>
                       </div>
                       {audience === "internal" && (
@@ -550,8 +551,8 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
                   ) : (
                     <small className="weekly-report-empty-slot">
                       {t(
-                        "尚未选择机会点。可搜索后自动带入对应分析信息。",
-                        "No opportunity selected. Search to link its saved analysis.",
+                        "尚未选择线索。可搜索后自动带入对应分析信息。",
+                        "No lead selected. Search to link its saved analysis.",
                       )}
                     </small>
                   )}
@@ -602,6 +603,13 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
               "Select the period and edition to generate a data-backed report.",
             )}
           </p>
+        </div>
+      )}
+      {review.length > 0 && (
+        <div role="status" className="weekly-report-review">
+          <strong>Check the English wording before sharing</strong>
+          <p>These fields contain Chinese text or lack a translation.</p>
+          <ul>{review.map(label => <li key={label}>{label}</li>)}</ul>
         </div>
       )}
       <div className="weekly-report-actions">

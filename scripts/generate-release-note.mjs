@@ -40,8 +40,8 @@ const generated = [
   "  keyOpportunities: [],",
   "  platformUpdates: [" + [q("自动记录本次版本提交 " + shortSha + "，无需手工新增更新纪要。"), q("变更文件：" + changedSummary)].join(", ") + "],",
   "  platformUpdatesEn: [" + [q("Automatically recorded version commit " + shortSha + "; no manual release-note entry is needed."), q("Changed files: " + changedSummaryEn)].join(", ") + "],",
-  "  nextActions: [\"持续按每次成功构建自动生成版本纪要；机会数据增量仍以成功的数据采集记录为准。\"],",
-  "  nextActionsEn: [\"Keep generating release notes on each build; opportunity data deltas remain based on successful ingestion records.\"],",
+  "  nextActions: [\"持续按每次成功构建自动生成版本纪要；线索数据增量仍以成功的数据采集记录为准。\"],",
+  "  nextActionsEn: [\"Keep generating release notes on each build; lead data deltas remain based on successful ingestion records.\"],",
   "};",
   ""
 ].join("\n");

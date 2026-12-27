@@ -386,3 +386,8 @@
   .psm-records { padding-inline: 10px; }
   .psm-records li { grid-template-columns: minmax(0,1fr); }
 }
+.psm-project-state b[data-status="archived"] { color: #425768; background: #e9eff3; }
+.psm-project-state b[data-status="eplus"], .fu-panel .psm-project-actions .psm-convert {
+  color: #214d98; background: #edf3ff; border-color: #b8cdf1;
+}
+.fu-panel .psm-project-actions .psm-convert:hover { color: #fff; background: #264e95; }

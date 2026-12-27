@@ -1,7 +1,7 @@
 import { LogoutButton } from "../LogoutButton";
 import { ReadingToggle } from "../ReadingToggle";
 import { getInternalOpportunityDetail, getPsmFeedbackForm } from "../actions";
-import { contactDetails } from "../localization";
+import { contactDetails, opportunityDetails, milestoneText } from "../localization";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 type Lang = "zh" | "en";
@@ -18,43 +18,45 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
   const params = await Promise.resolve(searchParams ?? {});
   const id = single(params.id);
   const lang: Lang = single(params.lang) === "en" ? "en" : "zh";
-  let item: Awaited<ReturnType<typeof getInternalOpportunityDetail>>;
+  let original: Awaited<ReturnType<typeof getInternalOpportunityDetail>>;
   try {
-    item = await getInternalOpportunityDetail(id);
+    original = await getInternalOpportunityDetail(id);
   } catch {
     return <main className="partner-ack-page"><section className="partner-ack-shell error">
-      <span className="section-kicker">MTL OPPORTUNITY DETAIL</span>
-      <h1>{tr(lang, "无法打开该机会点详情", "Unable to open this opportunity detail")}</h1>
+      <span className="section-kicker">MTL LEAD DETAIL</span>
+      <h1>{tr(lang, "无法打开该线索详情", "Unable to open this lead detail")}</h1>
       <p>{tr(lang, "请先使用获授权的华为内部账号登录 MTL 平台，然后重新打开邮件中的链接。", "Sign in to MTL with an authorized Huawei internal account, then reopen the email link.")}</p>
       <a href="../">{tr(lang,"返回登录","Sign in")}</a> <LogoutButton lang={lang}/>
     </section></main>;
   }
   const push = single(params.push);
   const feedback = push ? await getPsmFeedbackForm(push, id).catch(() => null) : null;
+  const item = opportunityDetails(original, lang);
+  const otherLanguage = new URLSearchParams({ id, lang: lang === "en" ? "zh" : "en", ...(push && { push }) });
   const analysis = item.opportunityAnalysis;
-  const contact = contactDetails(item, lang);
+  const contact = contactDetails(original, lang);
   const contacts = item.contacts ?? [];
-  const localized = analysis?.bilingualAnalysis?.[lang];
-  const demand = localized?.demandSummary || analysis?.demandSummary || tr(lang, "该机会点尚未保存GPT分析。", "No saved GPT analysis is available for this opportunity.");
-  const solutions = localized?.recommendedHuaweiSolutions?.length ? localized.recommendedHuaweiSolutions : analysis?.recommendedHuaweiSolutions || [];
-  const rationale = localized?.scoreRationale || analysis?.scoreRationale || "";
-  const risks = localized?.risks?.length ? localized.risks : analysis?.risks || [];
-  const actions = localized?.nextActions?.length ? localized.nextActions : analysis?.nextActions || [];
-  const factsVsInference = localized?.factsVsInference || analysis?.factsVsInference || "";
+  const demand = analysis?.demandSummary || tr(lang, "该线索尚未保存GPT分析。", "No saved GPT analysis is available for this lead.");
+  const solutions = analysis?.recommendedHuaweiSolutions || [];
+  const rationale = analysis?.scoreRationale || "";
+  const risks = analysis?.risks || [];
+  const actions = analysis?.nextActions || [];
+  const factsVsInference = analysis?.factsVsInference || "";
+  const milestones = milestoneText(item.keyProjectMilestones || "", lang);
   const textStyle = { lineHeight: 1.75, color: "#405b62", fontSize: "1rem", whiteSpace: "pre-wrap" as const };
   return <main style={{ minHeight: "100vh", background: "linear-gradient(135deg,#f3f8f7,#edf4f5 48%,#f8faf9)", padding: "32px 18px", color: "#15313a" }}>
     <div style={{ maxWidth: "96rem", margin: "0 auto", overflowWrap: "anywhere" }}>
-      <div className="detail-session" style={{ textAlign: "right", marginBottom: 12 }}><ReadingToggle lang={lang} /> <LogoutButton lang={lang}/></div>
+      <div className="detail-session" style={{ textAlign: "right", marginBottom: 12 }}><a href={"?" + otherLanguage}>{tr(lang,"English","View in Chinese")}</a> <ReadingToggle lang={lang} /> <LogoutButton lang={lang}/></div>
       <header style={{ position: "relative", overflow: "hidden", borderRadius: 22, padding: "34px 38px", marginBottom: 20, color: "#fff", background: "linear-gradient(125deg,#102f3a,#075f64 58%,#0c8b83)", boxShadow: "0 18px 50px rgba(15,70,75,.22)" }}>
         <div style={{ position: "absolute", right: -80, top: -110, width: 330, height: 330, borderRadius: "50%", border: "1px solid rgba(255,255,255,.14)" }} />
         <div style={{ position: "relative", display: "flex", gap: 28, justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap" }}>
           <div style={{ maxWidth: 790 }}>
-            <span style={{ display: "inline-block", padding: "6px 10px", borderRadius: 999, background: "rgba(255,255,255,.12)", fontSize: "var(--text-label)", letterSpacing: 1.2, fontWeight: 700 }}>IRAQ MTL · OPPORTUNITY INTELLIGENCE</span>
-            <h1 style={{ fontSize: "clamp(1.75rem,4vw,2.875rem)", lineHeight: 1.16, margin: "18px 0 12px", letterSpacing: "-.03em" }}>{lang === "zh" ? item.title : item.titleEn}</h1>
+            <span style={{ display: "inline-block", padding: "6px 10px", borderRadius: 999, background: "rgba(255,255,255,.12)", fontSize: "var(--text-label)", letterSpacing: 1.2, fontWeight: 700 }}>IRAQ MTL · LEAD INTELLIGENCE</span>
+            <h1 style={{ fontSize: "clamp(1.75rem,4vw,2.875rem)", lineHeight: 1.16, margin: "18px 0 12px", letterSpacing: "-.03em" }}>{item.title}</h1>
             <p style={{ margin: 0, color: "#d9f0ee", fontSize: "1rem" }}>{item.country} · {item.city || tr(lang, "城市待确认", "City TBC")} · {item.industry || tr(lang, "行业待确认", "Industry TBC")} · {item.stage}</p>
           </div>
           <div style={{ minWidth: 190, padding: "18px 20px", borderRadius: 16, background: "rgba(3,24,29,.28)", border: "1px solid rgba(255,255,255,.16)" }}>
-            <div style={{ fontSize: "var(--text-label)", color: "#bce5e1", letterSpacing: 1 }}>{analysis?.fitScore != null ? tr(lang, "GPT 综合评分", "GPT OPPORTUNITY SCORE") : tr(lang,"初步评分","PRELIMINARY SCORE")}</div>
+            <div style={{ fontSize: "var(--text-label)", color: "#bce5e1", letterSpacing: 1 }}>{analysis?.fitScore != null ? tr(lang, "GPT 综合评分", "GPT LEAD SCORE") : tr(lang,"初步评分","PRELIMINARY SCORE")}</div>
             <div style={{ fontSize: "3rem", fontWeight: 800, lineHeight: 1, margin: "8px 0" }}>{analysis?.fitScore ?? item.score}<span style={{ fontSize: "1rem" }}>/100</span></div>
             <div style={{ display: "inline-block", padding: "5px 9px", borderRadius: 999, background: "rgba(255,255,255,.12)", fontSize: "var(--text-copy)" }}>{analysis?.priority || item.priority}</div>
           </div>
@@ -65,7 +67,7 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
       </section>
       {push && <section id="psm-feedback" className="psm-note">
         <h2>{tr(lang, "PSM 跟进备注", "PSM feedback")}</h2>
-        <strong>{lang === "zh" ? item.title : item.titleEn || item.title} · {id}</strong>
+        <strong>{item.title} · {id}</strong>
         {!feedback ? <p role="alert">{tr(lang, "请用收到该邮件的内部账号登录后重新打开邮件链接。", "Please sign in with the internal account that received this email and reopen the link.")}</p> : <>
           {feedback.notes.some(row => row.id === single(params.saved)) &&
             <p role="status">{tr(lang, "备注已保存，管理员可在「线索分发」查看。", "Feedback saved. Administrators can see it under Lead Dispatch.")}</p>}
@@ -92,7 +94,7 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
           <section style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 18, padding: "24px 26px", marginBottom: 16 }}><div style={{ color: "#0b837c", fontSize: "var(--text-copy)", fontWeight: 800, letterSpacing: 1 }}>{tr(lang,"01 · GPT 核心推断","01 · GPT CORE ASSESSMENT")}</div><p style={{ ...textStyle, margin: "14px 0 0", fontSize: "1rem", color: "#25474e" }}>{demand}</p>{factsVsInference ? <div style={{ marginTop: 18, padding: "15px 17px", borderLeft: "4px solid #0b8a82", background: "#f2f8f7" }}><b>{tr(lang,"事实与推断","FACTS VS. INFERENCE")}</b><p style={{ ...textStyle, margin: "8px 0 0" }}>{factsVsInference}</p></div> : null}</section>
           <section style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 18, padding: "24px 26px", marginBottom: 16 }}><div style={{ color: "#0b837c", fontSize: "var(--text-copy)", fontWeight: 800, letterSpacing: 1 }}>{tr(lang,"02 · 华为方案推荐","02 · HUAWEI SOLUTION RECOMMENDATION")}</div>{solutions.length ? <div style={{ display: "grid", gap: 10, marginTop: 16 }}>{solutions.map((solution,index) => <div key={index} style={{ display: "flex", gap: 14, padding: "15px 16px", borderRadius: 12, background: "linear-gradient(90deg,#f1f8f7,#fff)", border: "1px solid #d8e9e6" }}><span style={{ flex: "0 0 28px", height: 28, borderRadius: "50%", display: "grid", placeItems: "center", background: "#0b837c", color: "#fff", fontWeight: 800 }}>{index+1}</span><div style={{ fontWeight: 700, lineHeight: 1.55 }}>{solution}</div></div>)}</div> : <p style={textStyle}>{tr(lang,"尚无已保存的 GPT 方案推荐。","No saved GPT solution recommendations yet.")}</p>}{rationale ? <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid #e5efec" }}><b>{tr(lang,"评分依据与匹配逻辑","SCORING RATIONALE & FIT LOGIC")}</b><p style={{ ...textStyle, margin: "8px 0 0" }}>{rationale}</p></div> : null}</section>
           <section style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 18, padding: "24px 26px", marginBottom: 16 }}><div style={{ color: "#0b837c", fontSize: "var(--text-copy)", fontWeight: 800, letterSpacing: 1 }}>{tr(lang,"03 · 项目背景","03 · PROJECT BACKGROUND")}</div><p style={{ ...textStyle, margin: "14px 0 0" }}>{item.summary}</p></section>
-          <section style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 18, padding: "24px 26px" }}><div style={{ color: "#0b837c", fontSize: "var(--text-copy)", fontWeight: 800, letterSpacing: 1 }}>{tr(lang,"04 · 项目里程碑与进展","04 · MILESTONES & UPDATES")}</div>{[item.keyProjectMilestones || item.deadline,item.newsAndUpdates,item.latestNews].filter(Boolean).map((entry,index)=><div key={index} style={{ display: "flex", gap: 14, marginTop: 18 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#0b8a82", marginTop: 7, flex: "0 0 auto" }} /><p style={{ ...textStyle, margin: 0 }}>{entry}</p></div>)}</section>
+          <section style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 18, padding: "24px 26px" }}><div style={{ color: "#0b837c", fontSize: "var(--text-copy)", fontWeight: 800, letterSpacing: 1 }}>{tr(lang,"04 · 项目里程碑与进展","04 · MILESTONES & UPDATES")}</div>{[milestones || item.deadline,item.newsAndUpdates,item.latestNews].filter(Boolean).map((entry,index)=><div key={index} style={{ display: "flex", gap: 14, marginTop: 18 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#0b8a82", marginTop: 7, flex: "0 0 auto" }} /><p style={{ ...textStyle, margin: 0 }}>{entry}</p></div>)}</section>
           <section style={{ background: "#fff", border: "1px solid #dce9e6", borderRadius: 18, padding: "24px 26px", marginTop: 16 }}>
             <div style={{ color: "#0b837c", fontSize: "var(--text-copy)", fontWeight: 800, letterSpacing: 1 }}>{tr(lang,"05 · 项目联系人","05 · PROJECT CONTACTS")}</div>
             <div style={{ marginTop: 14, padding: "14px 16px", borderRadius: 12, background: "#f2f8f7", border: "1px solid #dce9e6" }}>
@@ -147,7 +149,7 @@ export default async function OpportunityDetailPage({ searchParams }: { searchPa
           </section>
         </aside>
       </section>
-      <footer style={{ marginTop: 22, padding: "16px 2px", color: "#71868b", fontSize: "var(--text-copy)", borderTop: "1px solid #d8e4e1" }}>{tr(lang, "IRAQ MTL Opportunity Intelligence · 内部经营资料，仅供获授权的华为内部人员使用。", "IRAQ MTL Opportunity Intelligence · Internal sales information for authorized Huawei personnel only.")}</footer>
+      <footer style={{ marginTop: 22, padding: "16px 2px", color: "#71868b", fontSize: "var(--text-copy)", borderTop: "1px solid #d8e4e1" }}>{tr(lang, "IRAQ MTL Lead Intelligence · 内部经营资料，仅供获授权的华为内部人员使用。", "IRAQ MTL Lead Intelligence · Internal sales information for authorized Huawei personnel only.")}</footer>
     </div>
   </main>;
 }

@@ -1,10 +1,11 @@
-import type { Opportunity, OpportunityContact } from "./data";
+import type { Opportunity, OpportunityContact, SavedOpportunityAnalysis } from "./data";
+import { opportunityTerms } from "./opportunity-terms";
 
 export type Lang = "zh" | "en";
 
-const countryEn: Record<string, string> = { 伊拉克: "Iraq", 约旦: "Jordan", 黎巴嫩: "Lebanon" };
 const industryZh: Record<string, string> = {
   Education: "教育",
+  Transport: "交通",
   Electricity: "电力",
   "Government Sector": "政府行业",
   Healthcare: "医疗",
@@ -17,6 +18,8 @@ const industryZh: Record<string, string> = {
 };
 
 const termEn: Record<string, string> = {
+  ...opportunityTerms,
+  ...Object.fromEntries(Object.entries(industryZh).map(([en, zh]) => [zh, en])),
   伊拉克: "Iraq", 约旦: "Jordan", 黎巴嫩: "Lebanon",
   巴格达: "Baghdad", 安曼: "Amman", 贝鲁特: "Beirut", 巴士拉: "Basra", 亚喀巴: "Aqaba",
   交通: "Transport", 政府: "Government", 油气: "Oil & Gas", 医疗: "Healthcare", 电力: "Power",
@@ -123,7 +126,7 @@ const englishTextReplacements: Array<[RegExp, string]> = [
   [/阶段/g, "stage"],
   [/和项目净值/g, "and net project value"],
   [/及截标日期/g, "and bid deadline"],
-  [/华为机会判断基于行业场景和采购窗口/g, "Huawei opportunity assessment is based on industry scenario and procurement window"],
+  [/华为机会判断基于行业场景和采购窗口/g, "Huawei lead assessment is based on industry scenario and procurement window"],
   [/必须继续核实独立ICT工作包、资金、实施主体、技术规格与伙伴入口/g, "independent ICT work packages, funding path, implementing entity, technical scope and partner entry must still be verified"],
   [/项目范围明确包含中央控制平台、通信网络与灾备中心/g, "The project scope includes the central control platform, communications network and disaster recovery center"],
   [/资格预审截止仍有/g, "Pre-qualification deadline leaves"],
@@ -183,8 +186,8 @@ const englishTextReplacements: Array<[RegExp, string]> = [
   [/产品经理/g, "product manager"],
   [/解决方案团队/g, "solution team"],
   [/伙伴经理/g, "partner manager"],
-  [/机会 Owner/g, "opportunity owner"],
-  [/机会Owner/g, "opportunity owner"],
+  [/机会 Owner/g, "lead owner"],
+  [/机会Owner/g, "lead owner"],
   [/7天/g, "7 days"],
   [/30天/g, "30 days"],
   [/90天/g, "90 days"],
@@ -202,18 +205,6 @@ const englishTextReplacements: Array<[RegExp, string]> = [
   [/水务/g, "water"],
   [/军队/g, "military"],
   [/工业/g, "industry"],
-  [/中高/g, "medium-high"],
-  [/极高/g, "very high"],
-  [/高/g, "high"],
-  [/低/g, "low"],
-  [/中/g, "medium"],
-  [/，/g, ", "],
-  [/。/g, ". "],
-  [/；/g, "; "],
-  [/：/g, ": "],
-  [/（/g, " ("],
-  [/）/g, ")"],
-  [/、/g, ", "],
 ];
 
 export function tr(lang: Lang, zh: string, en: string) {
@@ -226,17 +217,230 @@ export function hasCjk(value: string) {
 
 export function localTerm(lang: Lang, value: string) {
   if (lang === "zh") return industryZh[value] ?? value;
-  return termEn[value] ?? countryEn[value] ?? value;
+  return localText(lang, value);
 }
 
-export function localText(lang: Lang, value: string, fallback = "To be verified") {
-  if (lang === "zh") return value;
-  let text = localTerm(lang, value);
-  englishTextReplacements.forEach(([pattern, replacement]) => {
-    text = text.replace(pattern, replacement);
-  });
-  text = text.replace(/\s+/g, " ").trim();
-  return hasCjk(text) ? fallback : text;
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const untranslated = "English translation unavailable";
+
+function englishField(value: string): string {
+  if (!hasCjk(value) && !/[，。；：（）、]/.test(value)) return value;
+  const exact = termEn[value];
+  if (exact) return exact;
+  if (/^(MEED原始导出暂未提供可用的项目背景|GitHub Actions从MEED自动采集|MEED自动采集)/.test(value)) {
+    return "The MEED export did not provide a project description. Verify the scope, objectives and procurement packages in the source record.";
+  }
+  if (value.startsWith("手工录入机会，等待补充")) {
+    return "Manually entered lead. Funding, procurement timing, technical specifications and customer relationships need verification.";
+  }
+  // Translate complete generated templates before handling their component terms.
+  let text = value
+    .replace(/^(.+?)已确认项目名称、国家、阶段(和项目净值)?(及截标日期)?。华为机会判断基于行业场景和采购窗口，必须继续核实独立ICT工作包、资金、实施主体、技术规格与伙伴入口。$/, (_, source, value, deadline) =>
+      `${source} confirmed the project name, country and stage${value ? ", net value" : ""}${deadline ? ", bid deadline" : ""}. Huawei's assessment is based on the sector and procurement timeline. Verify the ICT work packages, funding, implementing entity, technical specifications and partner access.`)
+    .replace(/^最高匹配度 ([\d.]+)；有项目背景\/Scope$/, "Best fit $1%. Project scope available.")
+    .replace(/^最高匹配度 ([\d.]+)；Scope不足，已折减$/, "Best fit $1%. Score reduced for insufficient scope information.")
+    .replace(/^已关联(\d+)条联系人记录$/, "Linked project contacts: $1")
+    .replace(/^根据阶段初判：/, "Preliminary assessment based on stage: ")
+    .replace(/^资金状态：/, "Funding status: ")
+    .replace(/^日期：/, "Date: ")
+    .replace(/^关键词识别：/, "Matched keywords: ")
+    .replace(/^AI分析：/, "AI analysis: ")
+    .replace(/^行业：(.+)；金额：(.+)$/, "Sector: $1; Value: $2")
+    .replace(/^仅行业级初筛（(.+)），需核实项目Scope$/, "Initial sector match ($1). Verify the project scope.")
+    .replace(/^来源链接：/, "Source link: ")
+    .replace(/手工录入，时间/, " recorded on ")
+    .replace(/^(.+)于([\d-]+)显示该记录。$/, "$1 listed this record on $2.")
+    .replace(/^已核验字段：/, "Verified fields: ")
+    .replace(/ · 截止/g, " · Deadline: ")
+    .replace(/^MEED三国项目地图在([\d-]+)更新该项目，项目编号(\d+)。$/, "MEED updated project $2 on $1.")
+    .replace(/^MEED清单字段显示(.+)，净值为([\d.]+)(万|亿)美元。$/, (_, fields, n, unit) =>
+      `MEED listing: ${fields}. Net value: USD ${(Number(n) * (unit === "万" ? 10000 : 100000000)).toLocaleString("en-US")}.`)
+    .replace(/（改造估算）/g, " (estimated retrofit cost)")
+    .replace(/（估算）/g, " (estimate)")
+    .replace(/(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日?/g, (_, year, month, day) => `${year}-${month.padStart(2,"0")}-${day.padStart(2,"0")}`)
+    .replace(/(\d{1,2})月(\d{1,2})日/g, (date, month, day) => months[+month - 1] ? `${day} ${months[+month - 1]}` : date)
+    .replace(/ICT管理/g, "ICT management")
+    .replace(/(\d+)天$/g, "$1 days")
+    .replace(/解决方案经理$/, " Solution Manager")
+    .replace(/([\u3400-\u9fff]+)/g, word => termEn[word] ? ` ${termEn[word]} ` : word);
+  if (hasCjk(text)) {
+    // Older catalogue phrases may span punctuation, Latin product names and digits.
+    text = value;
+    for (const [pattern, translation] of englishTextReplacements) text = text.replace(pattern, translation);
+  }
+  return text.replace(/[，、]/g, ", ").replace(/。/g, ". ").replace(/；/g, "; ").replace(/：/g, ": ")
+    .replace(/（/g, " (").replace(/）/g, ")").replace(/[ \t]+/g, " ").replace(/ +([.,;)])/g, "$1").trim();
+}
+
+export function localText(lang: Lang, value: string, fallback = "To be verified"): string {
+  if (lang === "zh") return value === "机会Owner" || value === "机会 Owner" ? "线索责任人" : value;
+  if (!value || !/[\u3400-\u9fff，。；：（）、]/.test(value)) return value;
+  const text = englishField(value.trim());
+  if (!hasCjk(text)) return text;
+  // Keep full translated sentences, paragraphs and product lists even if one entry
+  // has no English version. Never guess at the meaning of a partially matched sentence.
+  const parts = value.split(/(\n+|[。；、]|\s+\|\s+)/);
+  if (parts.length === 1 || fallback === value || !fallback) return fallback;
+  const separators: Record<string, string> = { "。": ". ", "；": "; ", "、": ", " };
+  return parts.map((part, index) => {
+    if (index % 2) return separators[part] ?? part;
+    const translated = englishField(part.trim());
+    return hasCjk(translated) ? fallback : translated;
+  }).join("").trim();
+}
+
+export function opportunityTitle(item: { id?: string; title?: string; titleEn?: string | null }, lang: Lang) {
+  if (lang === "zh") return item.title || item.titleEn || item.id || "未命名项目";
+  for (const value of [item.titleEn, item.title]) {
+    if (!value?.trim()) continue;
+    const translated = localText("en", value, "");
+    if (translated && /[\p{L}\p{N}]/u.test(translated)) return translated;
+  }
+  return item.id ? `Project ${item.id}` : "Untitled project";
+}
+
+export function localizedContact(contact: OpportunityContact, lang: Lang) {
+  if (lang === "zh") return contact;
+  return {
+    ...contact,
+    role: localText(lang, contact.role, "Role TBC"),
+    title: contact.title && localText(lang, contact.title, "Title TBC"),
+    source: localText(lang, contact.source, "Source TBC"),
+  };
+}
+
+export function localizedAnalysis(analysis: SavedOpportunityAnalysis | undefined, lang: Lang) {
+  if (!analysis) return undefined;
+  const saved = analysis.bilingualAnalysis?.[lang];
+  const field = (text?: string, legacy?: string) => {
+    const preferred = text?.trim() ? localText(lang, text, "") : "";
+    if (preferred) return preferred;
+    if (legacy?.trim()) return localText(lang, legacy, untranslated);
+    return text?.trim() ? localText(lang, text, untranslated) : "";
+  };
+  const list = (values?: string[], legacy: string[] = []) =>
+    (values?.some(v => v.trim()) ? values : legacy).map((v, i) => field(v, legacy[i]));
+  return {
+    ...analysis,
+    demandSummary: field(saved?.demandSummary, analysis.demandSummary),
+    scoreRationale: field(saved?.scoreRationale, analysis.scoreRationale),
+    factsVsInference: field(saved?.factsVsInference, analysis.factsVsInference),
+    recommendedHuaweiSolutions: list(saved?.recommendedHuaweiSolutions, analysis.recommendedHuaweiSolutions),
+    risks: list(saved?.risks, analysis.risks),
+    nextActions: list(saved?.nextActions, analysis.nextActions),
+    evidence: list(saved?.evidence, analysis.evidence),
+  };
+}
+
+// Display only. Keep the original opportunity for filtering, permissions, updates and source URLs.
+export function opportunityDetails(original: Opportunity, lang: Lang) {
+  const text = (value: string) => localText(lang, value, untranslated);
+  const optional = (value?: string) => value && text(value);
+  // Scoring concatenates the two titles, sector, stage and scope into a single
+  // citation. Avoid losing its English scope when the first title is Chinese.
+  const evidenceText = (value?: string) => {
+    if (!value || lang === "zh") return value;
+    const fields = [original.title, original.titleEn, original.industry, original.stage, original.summary];
+    if (value !== fields.filter(Boolean).join(" ").slice(0, 500)) return text(value);
+    return [opportunityTitle(original, lang), text(original.industry), text(original.stage), text(original.summary)]
+      .filter(Boolean).join(" · ").slice(0, 500);
+  };
+  return {
+    ...original,
+    title: opportunityTitle(original, lang),
+    country: localTerm(lang, original.country),
+    city: localText(lang, original.city),
+    industry: localTerm(lang, original.industry),
+    stage: text(original.stage),
+    owner: localText(lang, original.owner, original.owner),
+    participation: localTerm(lang, original.participation),
+    win: localTerm(lang, original.win),
+    updated: text(original.updated),
+    source: text(original.source),
+    value: text(original.value),
+    addressable: text(original.addressable),
+    deadline: text(original.deadline),
+    funding: text(original.funding),
+    summary: text(original.summary),
+    opportunityAnalysis: localizedAnalysis(original.opportunityAnalysis, lang),
+    contacts: original.contacts?.map(contact => localizedContact(contact, lang)),
+    newsAndUpdates: optional(original.newsAndUpdates),
+    latestNews: optional(original.latestNews),
+    scoreParts: original.scoreParts.map(p => ({...p, label: text(p.label), rationale: optional(p.rationale)})),
+    evidence: original.evidence.map(text),
+    competitors: original.competitors.map(c => ({...c, name: text(c.name), type: text(c.type), note: text(c.note)})),
+    solutions: original.solutions.map(s => ({
+      ...s, domain: text(s.domain), name: text(s.name), rationale: optional(s.rationale), evidence: evidenceText(s.evidence),
+    })),
+    actions: original.actions.map(action => ({
+      ...action,
+      horizon: localText(lang, action.horizon, "Timing to be confirmed"),
+      text: localText(lang, action.text, "Action to be verified"),
+      owner: localText(lang, action.owner, action.owner) || tr(lang, "待指定责任人", "owner to be assigned"),
+    })),
+  };
+}
+
+
+type MilestoneStep = { title: string; detail: string; date?: string };
+
+export function parseMilestoneRoadmap(raw: string, lang: Lang): MilestoneStep[] {
+  const source = String(raw || "").trim();
+  if (!source) return [];
+  let entries: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(source);
+    if (Array.isArray(parsed)) {
+      entries = parsed.map((value) => {
+        if (typeof value === "string") return value;
+        if (value && typeof value === "object") {
+          const record = value as Record<string, unknown>;
+          return [record.date, record.milestone, record.title, record.name, record.description, record.status]
+            .filter((part) => part !== undefined && part !== null && String(part).trim())
+            .map(String).join(" — ");
+        }
+        return String(value ?? "");
+      }).filter(Boolean);
+    }
+  } catch { /* MEED fields are commonly plain text rather than JSON. */ }
+  if (!entries.length) {
+    entries = source
+      .replace(/\r/g, "")
+      .split(/\n+|\s*[•●▪◦]\s*|\s*;\s*|\s*；\s*|\s*\|\s*|(?<=[。！？])\s*|(?<=[.!?])\s+(?=[A-Z0-9])/)
+      .map((part) => part.replace(/^\s*(?:[-*–—]|\d+[.)、])\s*/, "").trim())
+      .filter(Boolean);
+  }
+  if (entries.length === 1 && entries[0].length > 180) {
+    const splitByMilestone = entries[0].split(/(?=(?:预计|计划|目标|完成|启动|开工|授标|签约|招标|投标|资格预审|交付|投运|commissioning|pre[- ]?qualification|tender|bid(?:ding)?|award(?:ed)?|contract signing|construction|completion|delivery|operation(?:al)?|expected|planned|scheduled))/i)
+      .map((part) => part.trim()).filter(Boolean);
+    if (splitByMilestone.length > 1) entries = splitByMilestone;
+  }
+  const datePattern = /(?:20\d{2}年\d{1,2}月\d{1,2}日|\b(?:Q[1-4]\s*20\d{2}|20\d{2}(?:[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?)?|\d{1,2}[-/. ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+20\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+20\d{2})\b)/i;
+  return entries.map((entry, index) => {
+    const cleaned = entry.replace(/^["'“”]+|["'“”]+$/g, "").trim();
+    const match = cleaned.match(datePattern);
+    const date = match?.[0];
+    const withoutDate = date ? cleaned.replace(date, "").replace(/^[\s,:;–—-]+|[\s,:;–—-]+$/g, "").trim() : cleaned;
+    const parts = withoutDate.split(/\s*(?:：|:| — | – | — | -> |→)\s*/);
+    let title = parts.length > 1 ? parts[0].trim() : "";
+    let detail = parts.length > 1 ? parts.slice(1).join(" — ").trim() : withoutDate;
+    if (!title) {
+      const firstSentence = detail.match(/^.{1,52}?(?=[，,。.!?；;]|$)/);
+      title = firstSentence?.[0]?.trim() || detail.slice(0, 48).trim();
+      if (title.length < detail.length) detail = detail.slice(title.length).replace(/^[，,。.!?；;\s]+/, "").trim();
+    }
+    if (!title) title = tr(lang, `里程碑 ${String(index + 1).padStart(2, "0")}`, `Milestone ${String(index + 1).padStart(2, "0")}`);
+    return {
+      title: localText(lang, title, untranslated),
+      detail: localText(lang, detail || title, untranslated),
+      ...(date ? { date: localText(lang, date) } : {}),
+    };
+  }).filter((step) => step.title || step.detail);
+}
+
+export function milestoneText(raw: string, lang: Lang) {
+  return parseMilestoneRoadmap(raw, lang)
+    .map(step => [step.date, step.title, step.detail !== step.title && step.detail].filter(Boolean).join(" · ")).join("\n");
 }
 
 export function contactLine(contact: OpportunityContact | undefined, lang: Lang) {
@@ -248,7 +452,7 @@ export function contactLine(contact: OpportunityContact | undefined, lang: Lang)
 }
 
 function valueOrTodo(lang: Lang, value: string | undefined, zhTodo: string, enTodo: string) {
-  return value?.trim() ? localText(lang, value.trim(), value.trim()) : tr(lang, zhTodo, enTodo);
+  return value?.trim() || tr(lang, zhTodo, enTodo);
 }
 
 function sourceUrlFrom(item: Opportunity) {
@@ -257,12 +461,13 @@ function sourceUrlFrom(item: Opportunity) {
 }
 
 export function contactDetails(item: Opportunity, lang: Lang) {
-  const contact = bestContact(item);
+  const original = bestContact(item);
+  const contact = original && localizedContact(original, lang);
   const hasEmail = Boolean(contact?.email);
   const hasPhone = Boolean(contact?.phone);
   const hasDirect = Boolean(hasEmail || hasPhone);
   const hasInstitution = Boolean(contact?.companyPhone);
-  const procurementEntry = sourceUrlFrom(item) || localText(lang, item.source, item.source.replace(/[^\x20-\x7e]+/g, " ").trim() || "Source to be verified");
+  const procurementEntry = sourceUrlFrom(item) || localText(lang, item.source, "Source to be verified");
   const preferredMethod = contact?.email || contact?.phone || contact?.companyPhone || procurementEntry || tr(lang, "待补齐", "To be completed");
   const preferredMethodLabel = contact?.email
     ? tr(lang, "邮箱", "Email")
@@ -301,7 +506,7 @@ export function contactDetails(item: Opportunity, lang: Lang) {
     email: valueOrTodo(lang, contact?.email, "公开邮箱待补齐", "Public email to be completed"),
     phone: valueOrTodo(lang, contact?.phone, "公开手机号待补齐", "Public mobile to be completed"),
     companyPhone: valueOrTodo(lang, contact?.companyPhone, "机构电话待补齐", "Institution phone to be completed"),
-    source: contact ? localText(lang, contact.source, contact.source) : tr(lang, "线索来源未提供联系人字段", "Lead source does not provide contact fields"),
+    source: contact ? contact.source : tr(lang, "线索来源未提供联系人字段", "Lead source does not provide contact fields"),
     procurementEntry,
     preferredMethod,
     preferredMethodLabel,
@@ -322,7 +527,7 @@ export function bestContact(item: Opportunity) {
 
 export function opportunityInsight(item: Opportunity, lang: Lang) {
   if (lang === "zh") return item.summary;
-  return `${item.titleEn} is a ${localTerm(lang, item.country)} ${localTerm(lang, item.industry)} opportunity at ${localText(lang, item.stage)} stage. Project value is ${localText(lang, item.value)}, with estimated Huawei addressable scope of ${localText(lang, item.addressable)}. Key milestone: ${localText(lang, item.deadline)}. Recommended next step: validate the owner entry point, budget path, ICT work packages and partner route before engagement.`;
+  return `${opportunityTitle(item, lang)} is a ${localTerm(lang, item.country)} ${localTerm(lang, item.industry)} lead at ${localText(lang, item.stage)} stage. Project value is ${localText(lang, item.value)}, with estimated Huawei addressable scope of ${localText(lang, item.addressable)}. Key milestone: ${localText(lang, item.deadline)}. Recommended next step: validate the owner entry point, budget path, ICT work packages and partner route before engagement.`;
 }
 
 function productRole(domain: string, name: string, lang: Lang) {
@@ -353,7 +558,8 @@ function riskSummary(item: Opportunity, lang: Lang) {
 }
 
 export function opportunityBrief(item: Opportunity, lang: Lang) {
-  const contact = bestContact(item);
+  const original = bestContact(item);
+  const contact = original && localizedContact(original, lang);
   const details = contactDetails(item, lang);
   const solutionItems = item.solutions
     .slice(0, 4)
@@ -365,16 +571,16 @@ export function opportunityBrief(item: Opportunity, lang: Lang) {
     }));
   const solutions = solutionItems.map(solution => `${solution.domain}: ${solution.name} (${solution.fit}%)`).join(lang === "zh" ? "；" : "; ");
   const firstAction = item.actions[0];
-  const nextActions = item.actions.slice(0, 3).map(action => `${localText(lang, action.horizon)} · ${localText(lang, action.text, "Action to be verified")} · ${tr(lang, "Owner", "Owner")}: ${localText(lang, action.owner, "owner to be assigned")}`);
+  const nextActions = item.actions.slice(0, 3).map(action => `${localText(lang, action.horizon)} · ${localText(lang, action.text, "Action to be verified")} · ${tr(lang, "Owner", "Owner")}: ${localText(lang, action.owner, action.owner) || tr(lang, "待指定责任人", "owner to be assigned")}`);
   return {
-    title: lang === "zh" ? item.title : item.titleEn,
+    title: opportunityTitle(item, lang),
     meta: `${localTerm(lang, item.country)} · ${localText(lang, item.city)} · ${localTerm(lang, item.industry)} · ${localText(lang, item.stage)}`,
     insight: opportunityInsight(item, lang),
     value: localText(lang, item.value),
     addressable: localText(lang, item.addressable),
     deadline: localText(lang, item.deadline),
     funding: localText(lang, item.funding),
-    source: localText(lang, item.source, item.source.replace(/[^\x20-\x7e]+/g, " ").trim() || "Source to be verified"),
+    source: localText(lang, item.source, "Source to be verified"),
     updated: localText(lang, item.updated),
     participation: localTerm(lang, item.participation),
     win: localTerm(lang, item.win),
@@ -385,8 +591,8 @@ export function opportunityBrief(item: Opportunity, lang: Lang) {
     risk: riskSummary(item, lang),
     contact: contactLine(contact, lang),
     contactDetails: details,
-    contactSource: contact ? localText(lang, contact.source, contact.source) : tr(lang, "待补充", "To be completed"),
-    action: firstAction ? `${localText(lang, firstAction.horizon)} · ${localText(lang, firstAction.text, "Action to be verified")} · ${tr(lang, "Owner", "Owner")}: ${localText(lang, firstAction.owner, "owner to be assigned")}` : tr(lang, "待制定下一步动作", "Next action to be defined"),
+    contactSource: contact ? contact.source : tr(lang, "待补充", "To be completed"),
+    action: firstAction ? `${localText(lang, firstAction.horizon)} · ${localText(lang, firstAction.text, "Action to be verified")} · ${tr(lang, "Owner", "Owner")}: ${localText(lang, firstAction.owner, firstAction.owner) || tr(lang, "待指定责任人", "owner to be assigned")}` : tr(lang, "待制定下一步动作", "Next action to be defined"),
     nextActions,
     evidence: item.evidence.slice(0, 2).map(evidence => localText(lang, evidence)),
   };

@@ -59,18 +59,19 @@ function ownerLabel(task: Pick<LeadDistributionView, "assigneeName">) {
   return task.assigneeName.normalize("NFKC").trim().replace(/\s+/g, " ");
 }
 
-export function recipientFilterKey(task: Pick<LeadDistributionView, "assigneeName">) {
-  return ownerLabel(task).toLowerCase();
+type Recipient = Pick<LeadDistributionView,"assigneeName" | "psmKey" | "unlisted">;
+export function recipientFilterKey(task: Recipient) {
+  return task.unlisted ? "" : task.psmKey || ownerLabel(task).toLowerCase();
 }
 
 // Historical test assignments stay in the audit trail, outside the person picker.
 const sampleAssignees = new Set(["lina haddad", "chen wei", "yousef nasser"]);
 
-export function recipientOptions(tasks: Pick<LeadDistributionView, "assigneeName">[]) {
+export function recipientOptions(tasks: Recipient[]) {
   const options = new Map<string, string>();
   for (const task of tasks) {
     const key = recipientFilterKey(task);
-    if (key && !sampleAssignees.has(key) && !options.has(key)) options.set(key, ownerLabel(task));
+    if (key && ownerLabel(task) && !sampleAssignees.has(ownerLabel(task).toLowerCase()) && !options.has(key)) options.set(key, ownerLabel(task));
   }
   return options;
 }
@@ -223,6 +224,16 @@ export function perProjectTasks(tasks: LeadDistributionView[]) {
       seen.add(id);
       return [{ ...task, opportunityIds: [id], opportunityTitles: [task.opportunityTitles[index] || id] }];
     });
+  });
+}
+
+// Terminal states replace the current queue badge, while the original
+// acceptance/return remains available in history and after a restore.
+export function queueTasks(tasks: LeadDistributionView[], tracking: ReadonlyMap<string, {status:string}>) {
+  return perProjectTasks(tasks).map(task => {
+    const status = tracking.get(task.opportunityIds[0])?.status;
+    if (task.superseded || (status !== "archived" && status !== "eplus")) return task;
+    return {...task, previousDecision:task.status, status};
   });
 }
 

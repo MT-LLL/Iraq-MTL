@@ -1,6 +1,7 @@
 "use client";
 
 import type { FeedbackQuery } from "./psm-feedback";
+import { opportunityTitle } from "./localization";
 import { getPsmFeedback } from "./actions";
 import { usePartnerPage } from "./usePartnerPage";
 
@@ -29,7 +30,7 @@ export function PsmFeedbackInbox({ lang }: { lang: "zh" | "en" }) {
       {result?.rows.map(row => <article key={row.id}>
         <div>
           <a href={"/opportunity-detail?" + new URLSearchParams({id:row.opportunityId,lang})} target="_blank" rel="noreferrer">
-            {t(row.title, row.titleEn || row.title)} ↗
+            {opportunityTitle({ ...row, id: row.opportunityId }, lang)} ↗
           </a>
           <button title={t("只看该项目","Filter by project")} onClick={() => change({ project: row.opportunityId, search: "" })}>{row.opportunityId}</button>
         </div>

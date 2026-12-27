@@ -67,7 +67,7 @@ export function OpportunityTabs({ tabs, selected, onSelect, contacts, evidence, 
     <div className="detail-tabs">
       <button type="button" className="tab-step" aria-label={zh ? "上一页签" : "Previous tab"}
         onClick={() => activate(current - 1)}>‹</button>
-      <div ref={list} className="detail-tab-list" role="tablist" lang={lang} aria-label={zh ? "机会详情" : "Opportunity details"}>
+      <div ref={list} className="detail-tab-list" role="tablist" lang={lang} aria-label={zh ? "线索详情" : "Lead details"}>
         {tabs.map(([id, label], index) => {
           const count = id === "evidence" ? evidence : id === "contacts" ? contacts : undefined;
           return (

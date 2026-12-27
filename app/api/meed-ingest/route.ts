@@ -396,7 +396,7 @@ function prepareOpportunity(db: D1Database, record: MeedRecord, run: Run, previo
   );
 
   // Persist contact/role-chain records separately from the project row. Existing
-  // contacts are upserted by a stable ID, so weekly imports do not create duplicates.
+  // contacts are upserted by a stable ID, so daily imports do not create duplicates.
   const contacts = [];
   for (const contact of record.contacts ?? []) {
     const normalized = {

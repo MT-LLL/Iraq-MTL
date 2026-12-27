@@ -1,6 +1,6 @@
 import { internalPartnerDirectory } from "./internal-resources";
 import { getDb } from "../db";
-import { internalDispatchDirectory } from "./dispatch-directory";
+import { readPsmDirectory } from "./psm-directory-server";
 import { industryDispatchDirectory, partnerDirectory } from "./data";
 import { PsmConsole } from "./PsmConsole";
 import { OpsConsole } from "./OpsConsole";
@@ -59,14 +59,15 @@ export default async function Home() {
   // opportunity row and reparsing solution_matches multiple times.
   const manualOpportunities = await safeDashboardLoad("manual-opportunities", () => getManualOpportunities(), []);
   if (missing.has("manual-opportunities")) return <Unavailable/>;
-  const [directory, dispatchOwners, leadDistributions, sourceScanRuns, sourceScanRunCount, pushJobs, collaborationActivity] = await Promise.all([
+  const profile = accountState.profile;
+  const [directory, psmDirectory, leadDistributions, sourceScanRuns, sourceScanRunCount, pushJobs, collaborationActivity] = await Promise.all([
     safeDashboardLoad("partner-managers", () => internalPartnerDirectory(getDb()), partnerDirectory),
-    safeDashboardLoad("dispatch-owners", () => internalDispatchDirectory(getDb()), industryDispatchDirectory),
+    safeDashboardLoad("dispatch-owners", () => readPsmDirectory(getDb(), profile.id, profile.identityType === "huawei_admin"), {version:"",people:[],owners:industryDispatchDirectory}),
     safeDashboardLoad("lead-distributions", () => getLeadDistributions(manualOpportunities), []),
     safeDashboardLoad("source-scan-runs", () => getSourceScanRuns(), []),
     safeDashboardLoad("source-scan-run-count", () => getSourceScanRunCount(), 0),
     safeDashboardLoad("push-jobs", () => getPushJobs(manualOpportunities), []),
     safeDashboardLoad("collaboration-activity", () => getCollaborationActivity(), []),
   ]);
-  return <OpsConsole dispatchOwners={dispatchOwners} initialNow={accountState.loadedAt} missingSections={[...missing]} directory={directory} initialProfile={accountState.profile} initialPending={accountState.pending} initialManualOpportunities={manualOpportunities} initialLeadDistributions={leadDistributions} initialSourceScanRuns={sourceScanRuns} initialSourceScanRunCount={sourceScanRunCount} initialPushJobs={pushJobs} initialCollaborationActivity={collaborationActivity} initialOpportunityTracking={opportunityTracking} latestOpportunityRefreshAt={latestOpportunityRefreshAt} deliveryStatus={getNotificationConfiguration()}/>;
+  return <OpsConsole dispatchOwners={psmDirectory.owners} initialPsmDirectory={psmDirectory} initialNow={accountState.loadedAt} missingSections={[...missing]} directory={directory} initialProfile={accountState.profile} initialPending={accountState.pending} initialManualOpportunities={manualOpportunities} initialLeadDistributions={leadDistributions} initialSourceScanRuns={sourceScanRuns} initialSourceScanRunCount={sourceScanRunCount} initialPushJobs={pushJobs} initialCollaborationActivity={collaborationActivity} initialOpportunityTracking={opportunityTracking} latestOpportunityRefreshAt={latestOpportunityRefreshAt} deliveryStatus={getNotificationConfiguration()}/>;
 }

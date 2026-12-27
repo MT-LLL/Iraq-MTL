@@ -1,5 +1,6 @@
 "use client";
 
+import { opportunityTitle } from "./localization";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { getPartnerLocks, savePartnerLock } from "./actions";
 import type { LockEdit, LockQuery, LockRow } from "./partner-locks";
@@ -25,7 +26,7 @@ export function PartnerLocks({ lang, recipient, outcome }: Props) {
     all: t("全部", "All"), candidate: t("待建立", "Candidates"), active: t("互锁中", "Active"),
     review: t("待复核", "Review due"), expired: t("已到期", "Expired"), closed: t("已结束", "Closed"),
   };
-  const title = (row: LockRow) => (lang === "zh" ? row.title : row.titleEn) || row.title || row.opportunityId;
+  const title = (row: LockRow) => opportunityTitle({ ...row, id: row.opportunityId }, lang);
   const actionLabel = ({ row, action }: Edit) => action === "close" ? t("结束互锁", "Close lock")
     : action === "progress" ? t("更新进展", "Add progress")
     : row.lockId ? t("重新互锁", "Restart lock") : t("建立互锁", "Start lock");

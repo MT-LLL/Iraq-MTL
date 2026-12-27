@@ -7,8 +7,11 @@ import {
   respondLeadDistribution,
   recordPush,
   type LeadDistributionView,
+  type OpportunityTrackingView,
 } from "./actions";
-import { replaceDecision } from "./follow-up";
+import { EPlusDialog } from "./EPlusDialog";
+import { PsmArchiveDialog } from "./PsmArchiveDialog";
+import { queueTasks, replaceDecision } from "./follow-up";
 import { DispatchQueue, type Respond } from "./FollowUpPanel";
 import { PartnersView, ExportModal, ShareModal } from "./OpsConsole";
 import { useAccessRefresh } from "./useAccessRefresh";
@@ -36,6 +39,7 @@ export function PsmConsole({ profile, initialTasks, initialNow, emailReady }: Pr
   const [now, setNow] = useState(initialNow);
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<{ share: boolean; items: Opportunity[] } | null>(null);
+  const [finish, setFinish] = useState<{ task: LeadDistributionView; status: "archived" | "eplus" }>();
   const [toast, setToast] = useState("");
   const request = useRef(0);
   const labels: Record<string, string> = { ...markets, ...sectors };
@@ -72,11 +76,16 @@ export function PsmConsole({ profile, initialTasks, initialNow, emailReady }: Pr
 
   const respond: Respond = async (task, decision, note) => {
     try {
-      const result = await respondLeadDistribution({ id: task.id, opportunityId: task.opportunityIds[0], decision, note });
+      const result = await respondLeadDistribution({
+        id: task.id,
+        opportunityId: task.opportunityIds[0],
+        decision,
+        note,
+      });
       request.current++;
       if (result.ok) {
         setTasks((prev) => replaceDecision(prev, result.distribution));
-        setToast(zh ? "当前机会点已更新" : "Project updated");
+        setToast(zh ? "当前线索已更新" : "Lead updated");
       } else {
         setTasks(await getPsmWorkspace());
         setToast(zh ? "分发记录已变更，已刷新" : "Assignment changed. Queue refreshed.");
@@ -93,10 +102,26 @@ export function PsmConsole({ profile, initialTasks, initialNow, emailReady }: Pr
       if (items.length !== ids.length) throw new Error("MISSING");
       setModal({ share, items });
     } catch {
-      setToast(zh ? "无法读取这些项目，请刷新并核对授权范围。" : "Cannot load projects. Refresh and check access.");
+      setToast(
+        zh ? "无法读取这些项目，请刷新并核对授权范围。" : "Cannot load projects. Refresh and check access.",
+      );
     } finally {
       setBusy(false);
     }
+  }
+  function finished(row: OpportunityTrackingView) {
+    request.current++;
+    setTasks((prev) => queueTasks(prev, new Map([[row.opportunityId, row]])));
+    setFinish(undefined);
+    setToast(
+      row.status === "eplus"
+        ? zh
+          ? "线索已转 ePlus"
+          : "Lead converted to ePlus"
+        : zh
+          ? "线索已归档"
+          : "Lead archived",
+    );
   }
   const close = () => setModal(null);
   return (
@@ -140,10 +165,27 @@ export function PsmConsole({ profile, initialTasks, initialNow, emailReady }: Pr
             clear={() => {}}
             busy={busy}
             onExport={open}
+            onFinish={(task, status) => setFinish({ task, status })}
             onShare={(id) => open([id], true)}
           />
         )}
       </div>
+      {finish?.status === "archived" && (
+        <PsmArchiveDialog task={finish.task} lang={lang} onSaved={finished} onClose={() => setFinish(undefined)} />
+      )}
+      {finish?.status === "eplus" && (
+        <EPlusDialog
+          lang={lang}
+          distributionId={finish.task.id}
+          item={{
+            id: finish.task.opportunityIds[0],
+            title: finish.task.opportunityTitles[0],
+            titleEn: finish.task.opportunityTitles[0],
+          }}
+          onSaved={finished}
+          onClose={() => setFinish(undefined)}
+        />
+      )}
       {toast && (
         <div className="psm-toast" role="status">
           {toast}

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCollectionTime } from "./collection-schedule";
 import { useAccessRefresh } from "./useAccessRefresh";
 import { GuideLink } from "./GuideLink";
 import { useInterfaceLanguage } from "./InterfaceLanguage";
@@ -54,13 +55,13 @@ export function PartnerPortal({ profile, items, latestOpportunityRefreshAt }: { 
   const selected = items.find(item => item.id === selectedId) ?? filtered[0] ?? items[0];
   const t = (zh: string, en: string) => lang === "zh" ? zh : en;
   const opportunityRefreshDate = latestOpportunityRefreshAt
-    ? new Intl.DateTimeFormat(lang === "zh" ? "zh-CN" : "en-GB", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Baghdad" }).format(new Date(latestOpportunityRefreshAt))
+    ? formatCollectionTime(latestOpportunityRefreshAt, lang)
     : t("暂无记录", "No record");
 
   return <div className="partner-portal-shell">
     <header className="partner-portal-topbar">
       <div className="partner-portal-brand"><span>MT</span><div><strong>{t("伊拉克代表处面向伙伴MTL营销作战平台","Iraq Partner MTL Marketing War-room")}</strong><small>PARTNER COLLABORATION PORTAL</small></div></div>
-      <div className="opportunity-refresh-date partner-refresh-date" title={t("最近一次成功的 MEED 机会点同步日期","Date of the latest successful MEED opportunity sync")}><span className="refresh-date-dot" aria-hidden="true"/><span>{t("最新机会点更新","Latest opportunity refresh")}</span><strong>{opportunityRefreshDate}</strong></div>
+      <div className="opportunity-refresh-date partner-refresh-date" title={t("最近一次成功同步的时间（巴格达时间）","Last successful sync in Baghdad time")}><span className="refresh-date-dot" aria-hidden="true"/><span>{t("最近同步","Last sync")}</span><strong>{opportunityRefreshDate}</strong></div>
       <div className="partner-portal-user"><div><strong>{profile.name}</strong><small>{profile.organization} · {t("已批准伙伴","Approved partner")}</small></div><GuideLink lang={lang}/><ReadingToggle lang={lang}/><button onClick={() => setLang(lang === "zh" ? "en" : "zh")}>{lang === "zh" ? "中 / EN" : "EN / 中"}</button><LogoutButton lang={lang}/></div>
     </header>
     <main className="partner-portal-main">
@@ -70,7 +71,7 @@ export function PartnerPortal({ profile, items, latestOpportunityRefreshAt }: { 
         <section className="partner-lead-list">{filtered.length ? filtered.map(item => <button key={item.id} className={selected?.id === item.id ? "active" : ""} onClick={() => setSelectedId(item.id)}><span className="safe-chip">SAFE</span><div><strong>{text(item.title)}</strong><small>{text(item.country)} · {text(item.industry)} · {text(item.stage)}</small><em>{text(item.contact.status)}</em></div><div><strong>{text(item.value)}</strong><small>{t("项目金额","Project value")}</small></div></button>) : <div className="partner-empty">{t("没有匹配的线索","No matching leads")}</div>}</section>
         {selected ? <section className="partner-lead-detail">
           <div className="partner-detail-head"><span className="safe-chip">PARTNER SAFE</span><small>{selected.id}</small><h2>{text(selected.title)}</h2><p>{text(selected.country)} · {text(selected.city)} · {text(selected.industry)} · {text(selected.stage)}</p></div>
-          <div className="partner-safe-notice"><strong>✓ {t("数据范围已脱敏","Data scope is redacted")}</strong><span>{t("此页面不包含内部经营评分、赢单判断、竞争策略、机会Owner、金种子或其他伙伴信息。","This page contains no internal sales score, win assessment, competition strategy, opportunity owner, golden-seed or other-partner data.")}</span></div>
+          <div className="partner-safe-notice"><strong>✓ {t("数据范围已脱敏","Data scope is redacted")}</strong><span>{t("此页面不包含内部经营评分、赢单判断、竞争策略、线索责任人、金种子或其他伙伴信息。","This page contains no internal sales score, win assessment, competition strategy, lead owner, golden-seed or other-partner data.")}</span></div>
           <p className="partner-summary">{text(selected.summary)}</p>
           <div className="partner-metrics"><div><small>{t("项目金额","Project value")}</small><strong>{text(selected.value)}</strong></div><div><small>{t("关键节点","Key milestone")}</small><strong>{text(selected.deadline)}</strong></div><div><small>{t("资金状态","Funding")}</small><strong>{text(selected.funding)}</strong></div><div><small>{t("更新时间","Updated")}</small><strong>{text(selected.updated)}</strong></div></div>
           <div className="partner-detail-section"><h3>{t("关联华为产品与方案","Related Huawei products and solutions")}</h3><div className="partner-solution-list">{selected.solutions.map(solution => <article key={`${solution.domain.en}-${solution.name.en}`}><span>{text(solution.domain)}</span><strong>{text(solution.name)}</strong><p>{text(solution.role)}</p></article>)}</div></div>
