@@ -27,7 +27,7 @@ import { GuideLink } from "./GuideLink";
 import { useInterfaceLanguage } from "./InterfaceLanguage";
 import { LogoutButton } from "./LogoutButton";
 import { FIXED_RESPONSE_TACTIC_CODE, MAX_RESPONSE_TEMPLATE_ROWS, createResponseTemplateXlsxFiles, ResponseTemplateError, defaultResponseTemplateContext, inferPreferredProducts, inferTemplateIndustry, responseTemplateColumns, responseTemplateDropdowns, validateResponseTemplateRows, type ResponseTemplateContext } from "./response-import-template";
-import { localText, opportunityBrief as pushOpportunityBrief } from "./localization";
+import { localText, localTerm, opportunityDetails, opportunityTitle, parseMilestoneRoadmap, opportunityBrief as pushOpportunityBrief } from "./localization";
 import { FollowUpPanel, DispatchQueue, useFollowUpFilters, type Respond } from "./FollowUpPanel";
 import { contactError, directoryContact, type DispatchContact } from "./dispatch-contact";
 import { dispatchedOpportunityIds, followUpRows, replaceDecision } from "./follow-up";
@@ -61,129 +61,6 @@ const deliveryFailureText = (lang: Lang, code?: string, providerMessage?: string
   if (!detail) return tr(lang, "发送失败，请核对接收人、角色权限或服务凭据", "Delivery failed; verify recipients, role permission or service credentials");
   return tr(lang, `发送失败：${detail}`, `Delivery failed: ${detail}`);
 };
-const countryEn: Record<string, string> = { 伊拉克: "Iraq", 约旦: "Jordan", 黎巴嫩: "Lebanon" };
-const industryZh: Record<string, string> = {
-  Education: "教育",
-  Transport: "交通",
-  Electricity: "电力",
-  "Government Sector": "政府行业",
-  Healthcare: "医疗",
-  "Machinery & Electronic": "机械电子",
-  "Oil & Gas": "油气",
-  Railway: "铁路",
-  "Retail & Wholesale": "零售批发",
-  Road: "道路交通",
-  "Water Transport": "水运",
-};
-const termEn: Record<string, string> = {
-  交通: "Transport", 政府: "Government", 油气: "Oil & Gas", 医疗: "Healthcare", 电力: "Power",
-  水务: "Water", 金融: "Finance", 商业: "Commercial", 教育: "Education", 军队: "Military", 工业: "Industry", 运营商: "Carrier",
-  内政: "Interior", 公共安全: "Public Safety",
-  前期研究: "Study", "在建（98%）": "Under Construction (98%)",
-  线索发现: "Lead discovery", 公开招标: "Open tender", 主合同招标: "Main contract tender", 主合同资格预审: "Main contract prequalification",
-  资格预审: "Pre-qualification", 融资确认: "Funding confirmation", 概念设计: "Concept design", 方案征询: "RFI", "EPC 招标": "EPC tender",
-  核心: "Core", 优选: "Preferred", 认证: "Certified",
-  实施主体: "Implementing entity", 资金路径: "Funding path", 方案匹配: "Solution fit", 合规检查: "Compliance",
-  通过: "Passed", 待核实: "Verify", 风险: "Risk", 极高: "Very high", 高: "High", 中高: "Medium-high", 中: "Medium", 低: "Low",
-  已确认: "Confirmed", 潜在类型: "Potential type",
-  数据通信: "Data Communication", 云与存储: "Cloud & Storage", 运维: "O&M", 光网络: "Optical Network", 无线: "Wireless",
-  资金成熟度: "Funding maturity", 采购窗口: "Procurement window", 赢单驱动: "Win drivers", 客户触达: "Customer access", 战略价值: "Strategic value",
-};
-const localTerm = (lang: Lang, value: string) => lang === "zh" ? (industryZh[value] ?? value) : (termEn[value] ?? countryEn[value] ?? value);
-
-const englishTextReplacements: Array<[RegExp, string]> = [
-  [/官方公告/g, "official notice"],
-  [/融资机构公告/g, "financing institution notice"],
-  [/业主公告/g, "owner notice"],
-  [/邮件线索/g, "email lead"],
-  [/招标公告/g, "tender notice"],
-  [/可服务空间/g, "addressable scope"],
-  [/待拆分ICT工作包/g, "ICT work package to be scoped"],
-  [/待确认/g, "TBC"],
-  [/待公布/g, "TBA"],
-  [/待核实/g, "to be verified"],
-  [/财政预算/g, "fiscal budget"],
-  [/多边资金/g, "multilateral funding"],
-  [/业主自筹/g, "owner-funded"],
-  [/政府/g, "government"],
-  [/交通/g, "transport"],
-  [/油气/g, "oil and gas"],
-  [/电力/g, "power"],
-  [/医疗/g, "healthcare"],
-  [/商业/g, "commercial"],
-  [/水务/g, "water"],
-  [/军队/g, "military"],
-  [/工业/g, "industry"],
-  [/核心/g, "core"],
-  [/优选/g, "preferred"],
-  [/认证/g, "certified"],
-  [/中高/g, "medium-high"],
-  [/高/g, "high"],
-  [/低/g, "low"],
-  [/中/g, "medium"],
-];
-
-function exportText(lang: Lang, value: string) {
-  if (lang === "zh") return value;
-  let text = localTerm(lang, value);
-  englishTextReplacements.forEach(([pattern, replacement]) => {
-    text = text.replace(pattern, replacement);
-  });
-  return text.replace(/；/g, "; ").replace(/：/g, ": ").replace(/，/g, ", ").replace(/。/g, ". ");
-}
-
-type MilestoneStep = { title: string; detail: string; date?: string };
-
-function parseMilestoneRoadmap(raw: string, lang: Lang): MilestoneStep[] {
-  const source = String(raw || "").trim();
-  if (!source) return [];
-  let entries: string[] = [];
-  try {
-    const parsed: unknown = JSON.parse(source);
-    if (Array.isArray(parsed)) {
-      entries = parsed.map((value) => {
-        if (typeof value === "string") return value;
-        if (value && typeof value === "object") {
-          const record = value as Record<string, unknown>;
-          return [record.date, record.milestone, record.title, record.name, record.description, record.status]
-            .filter((part) => part !== undefined && part !== null && String(part).trim())
-            .map(String).join(" — ");
-        }
-        return String(value ?? "");
-      }).filter(Boolean);
-    }
-  } catch { /* MEED fields are commonly plain text rather than JSON. */ }
-  if (!entries.length) {
-    entries = source
-      .replace(/\r/g, "")
-      .split(/\n+|\s*[•●▪◦]\s*|\s*;\s*|\s*；\s*|\s*\|\s*|(?<=[。！？])\s*|(?<=[.!?])\s+(?=[A-Z0-9])/)
-      .map((part) => part.replace(/^\s*(?:[-*–—]|\d+[.)、])\s*/, "").trim())
-      .filter(Boolean);
-  }
-  if (entries.length === 1 && entries[0].length > 180) {
-    const splitByMilestone = entries[0].split(/(?=(?:预计|计划|目标|完成|启动|开工|授标|签约|招标|投标|资格预审|交付|投运|commissioning|pre[- ]?qualification|tender|bid(?:ding)?|award(?:ed)?|contract signing|construction|completion|delivery|operation(?:al)?|expected|planned|scheduled))/i)
-      .map((part) => part.trim()).filter(Boolean);
-    if (splitByMilestone.length > 1) entries = splitByMilestone;
-  }
-  const datePattern = /\b(?:Q[1-4]\s*20\d{2}|20\d{2}(?:[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?)?|\d{1,2}[-/. ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+20\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+20\d{2})\b/i;
-  return entries.map((entry, index) => {
-    const cleaned = entry.replace(/^["'“”]+|["'“”]+$/g, "").trim();
-    const match = cleaned.match(datePattern);
-    const date = match?.[0];
-    const withoutDate = date ? cleaned.replace(date, "").replace(/^[\s,:;–—-]+|[\s,:;–—-]+$/g, "").trim() : cleaned;
-    const parts = withoutDate.split(/\s*(?:：|:| — | – | — | -> |→)\s*/, 2);
-    let title = parts.length > 1 ? parts[0].trim() : "";
-    let detail = parts.length > 1 ? parts.slice(1).join(" — ").trim() : withoutDate;
-    if (!title) {
-      const firstSentence = detail.match(/^.{1,52}?(?=[，,。.!?；;]|$)/);
-      title = firstSentence?.[0]?.trim() || detail.slice(0, 48).trim();
-      if (title.length < detail.length) detail = detail.slice(title.length).replace(/^[，,。.!?；;\s]+/, "").trim();
-    }
-    if (!title) title = tr(lang, `里程碑 ${String(index + 1).padStart(2, "0")}`, `Milestone ${String(index + 1).padStart(2, "0")}`);
-    return { title, detail: detail || title, ...(date ? { date } : {}) };
-  }).filter((step) => step.title || step.detail);
-}
-
 const priorityClass: Record<Priority, string> = { P0: "p0", P1: "p1", P2: "p2", WATCH: "watch" };
 const priorityRank: Record<Priority, number> = { P0: 0, P1: 1, P2: 2, WATCH: 3 };
 const industryTagOptions = ["Education","Electricity","Government Sector","Healthcare","Machinery & Electronic","Oil & Gas","Railway","Retail & Wholesale","Road","Water Transport","Transport"];
@@ -270,27 +147,27 @@ function matchedDispatchOwners(owners: IndustryDispatchOwner[], tags: string[]) 
 type ExportColumnDefinition = { key: string; zh: string; en: string; defaultSelected?: boolean; value: (item: Opportunity, lang: Lang) => string|number };
 const exportColumnDefinitions: ExportColumnDefinition[] = [
   { key:"id", zh:"机会编号", en:"Opportunity ID", value:item=>item.id },
-  { key:"title", zh:"项目名称", en:"Project Name", value:(item,lang)=>lang==="zh"?item.title:item.titleEn },
+  { key:"title", zh:"项目名称", en:"Project Name", value:(item,lang)=>opportunityTitle(item,lang) },
   { key:"alternateTitle", zh:"英文名称（可选）", en:"Chinese Name (Optional)", defaultSelected:false, value:(item,lang)=>lang==="zh"?item.titleEn:item.title },
   { key:"country", zh:"国家", en:"Country", value:(item,lang)=>localTerm(lang,item.country) },
-  { key:"city", zh:"城市", en:"City", value:(item,lang)=>exportText(lang,item.city) },
+  { key:"city", zh:"城市", en:"City", value:(item,lang)=>localText(lang,item.city) },
   { key:"industry", zh:"行业", en:"Industry", value:(item,lang)=>localTerm(lang,item.industry) },
-  { key:"stage", zh:"阶段", en:"Stage", value:(item,lang)=>exportText(lang,item.stage) },
+  { key:"stage", zh:"阶段", en:"Stage", value:(item,lang)=>localText(lang,item.stage) },
   { key:"priority", zh:"优先级", en:"Priority", value:item=>item.priority },
   { key:"score", zh:"内部评分", en:"Internal Score", value:item=>item.score },
   { key:"confidence", zh:"置信度", en:"Confidence", value:item=>`${Math.round(item.confidence*100)}%` },
-  { key:"value", zh:"项目金额", en:"Project Value", value:(item,lang)=>exportText(lang,item.value) },
-  { key:"addressable", zh:"华为可服务空间", en:"Huawei Addressable", value:(item,lang)=>exportText(lang,item.addressable) },
-  { key:"deadline", zh:"关键节点", en:"Key Milestone", value:(item,lang)=>exportText(lang,item.deadline) },
-  { key:"owner", zh:"机会Owner", en:"Opportunity Owner", value:item=>item.owner },
-  { key:"source", zh:"数据来源", en:"Source", value:(item,lang)=>exportText(lang,item.source) },
-  { key:"updated", zh:"更新时间", en:"Updated On", value:item=>item.updated },
-  { key:"funding", zh:"资金状态", en:"Funding Status", value:(item,lang)=>exportText(lang,item.funding) },
+  { key:"value", zh:"项目金额", en:"Project Value", value:(item,lang)=>localText(lang,item.value) },
+  { key:"addressable", zh:"华为可服务空间", en:"Huawei Addressable", value:(item,lang)=>localText(lang,item.addressable) },
+  { key:"deadline", zh:"关键节点", en:"Key Milestone", value:(item,lang)=>localText(lang,item.deadline) },
+  { key:"owner", zh:"机会Owner", en:"Opportunity Owner", value:(item,lang)=>localText(lang,item.owner,item.owner) },
+  { key:"source", zh:"数据来源", en:"Source", value:(item,lang)=>localText(lang,item.source) },
+  { key:"updated", zh:"更新时间", en:"Updated On", value:(item,lang)=>localText(lang,item.updated) },
+  { key:"funding", zh:"资金状态", en:"Funding Status", value:(item,lang)=>localText(lang,item.funding) },
   { key:"participation", zh:"参与空间", en:"Participation Space", value:(item,lang)=>localTerm(lang,item.participation) },
   { key:"win", zh:"赢单判断", en:"Win Assessment", value:(item,lang)=>localTerm(lang,item.win) },
-  { key:"solutions", zh:"匹配方案", en:"Matched Solutions", value:(item,lang)=>item.solutions.map(solution=>`${exportText(lang,solution.name)} (${solution.fit}%)`).join(lang==="zh"?"；":"; ") },
-  { key:"competitors", zh:"潜在竞争对手", en:"Potential Competitors", value:(item,lang)=>item.competitors.map(competitor=>`${competitor.name}: ${localTerm(lang,competitor.type)}${lang==="zh" ? `：${competitor.note}` : ""}`).join(lang==="zh"?"；":"; ") },
-  { key:"summary", zh:"机会洞察", en:"Opportunity Insight", value:(item,lang)=>lang==="zh"?item.summary:`${item.titleEn} is a ${localTerm(lang,item.country)} ${localTerm(lang,item.industry)} opportunity at ${exportText(lang,item.stage)} stage. Huawei participation space is ${localTerm(lang,item.participation)} and win assessment is ${localTerm(lang,item.win)}. Source: ${exportText(lang,item.source)}.` },
+  { key:"solutions", zh:"匹配方案", en:"Matched Solutions", value:(item,lang)=>item.solutions.map(solution=>`${localText(lang,solution.name)} (${solution.fit}%)`).join(lang==="zh"?"；":"; ") },
+  { key:"competitors", zh:"潜在竞争对手", en:"Potential Competitors", value:(item,lang)=>item.competitors.map(competitor=>`${localText(lang,competitor.name)}: ${localTerm(lang,competitor.type)}${lang==="zh" ? `：${competitor.note}` : ""}`).join(lang==="zh"?"；":"; ") },
+  { key:"summary", zh:"机会洞察", en:"Opportunity Insight", value:(item,lang)=>lang==="zh"?item.summary:`${opportunityTitle(item,lang)} is a ${localTerm(lang,item.country)} ${localTerm(lang,item.industry)} opportunity at ${localText(lang,item.stage)} stage. Huawei participation space is ${localTerm(lang,item.participation)} and win assessment is ${localTerm(lang,item.win)}. Source: ${localText(lang,item.source)}.` },
 ];
 
 function ScoreRing({ value, size = "normal" }: { value: number; size?: "normal" | "large" }) {
@@ -345,10 +222,10 @@ function OpportunityList({ today, items, activeId, selectedIds, lang, canInterna
         const converted = row?.status === "eplus";
         return (
         <div className="opportunity-row-wrap" key={item.id} data-tracking={row?.status ?? "tracked"}>
-          <label className="op-select" title={tr(lang,"选择此机会用于批量操作","Select this opportunity for bulk actions")}><input type="checkbox" aria-label={tr(lang,`选择机会：${item.title}`,`Select opportunity: ${item.titleEn || item.title}`)} checked={selectedIds.has(item.id)} onChange={event => { event.stopPropagation(); onToggle(item); }}/><span aria-hidden="true"></span></label>
+          <label className="op-select" title={tr(lang,"选择此机会用于批量操作","Select this opportunity for bulk actions")}><input type="checkbox" aria-label={tr(lang,`选择机会：${item.title}`,`Select opportunity: ${opportunityTitle(item,lang)}`)} checked={selectedIds.has(item.id)} onChange={event => { event.stopPropagation(); onToggle(item); }}/><span aria-hidden="true"></span></label>
           <button className={`opportunity-row ${activeId === item.id ? "active" : ""}`} onClick={() => onSelect(item)}>
             <span className={`priority-pill ${canInternal ? priorityClass[item.priority] : "watch"}`}>{canInternal ? item.priority : tr(lang,"共享","Shared")}</span>
-            <span className="op-main"><strong>{lang === "zh" ? item.title : item.titleEn}</strong><small>{localTerm(lang,item.country)} · {localTerm(lang,item.industry)} · {localTerm(lang,item.stage)}</small><em className={`contact-status-badge ${contact.className}`}>{contact.label}</em>
+            <span className="op-main"><strong>{opportunityTitle(item,lang)}</strong><small>{localTerm(lang,item.country)} · {localTerm(lang,item.industry)} · {localTerm(lang,item.stage)}</small><em className={`contact-status-badge ${contact.className}`}>{contact.label}</em>
               {canInternal && item.addedOn && <time dateTime={item.addedOn} className={item.addedOn === today ? "added-today" : ""}>
                 {item.addedOn === today ? tr(lang,"今日新增","Added today") : tr(lang,"入库","Added")} · {item.addedOn}
               </time>}
@@ -358,7 +235,7 @@ function OpportunityList({ today, items, activeId, selectedIds, lang, canInterna
               {canInternal && converted && <span className="eplus-badge">ePlus · {row.eplus?.code} · {row.eplus?.name}</span>}
               {row?.status === "archived" && <span>{tr(lang,"已归档","Archived")}</span>}
             </span>
-            <span className="op-value"><strong>{canInternal ? exportText(lang,item.addressable) : exportText(lang,item.value)}</strong><small>{canInternal ? tr(lang,"可服务空间","Addressable") : tr(lang,"项目金额","Project value")}</small></span>
+            <span className="op-value"><strong>{canInternal ? localText(lang,item.addressable) : localText(lang,item.value)}</strong><small>{canInternal ? tr(lang,"可服务空间","Addressable") : tr(lang,"项目金额","Project value")}</small></span>
             <span className={`deadline ${item.daysLeft !== null && item.daysLeft <= 14 ? "late" : ""}`}>
               <strong>{item.daysLeft === null ? tr(lang,"待确认","TBC") : tr(lang,`${item.daysLeft}天`,`${item.daysLeft}d`)}</strong><small>{tr(lang,"至关键节点","to milestone")}</small>
             </span>
@@ -378,32 +255,14 @@ function OpportunityList({ today, items, activeId, selectedIds, lang, canInterna
   );
 }
 
-function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, onClose, onAnalyze, tracking, onEPlus }: { tracking?: OpportunityTrackingView; onEPlus: () => void; item: Opportunity; lang: Lang; canInternal: boolean; onShare: () => void; onDispatch: () => void; onGolden: () => void; onClose: () => void; onAnalyze: () => Promise<void> }) {
+function DetailPanel({ item: original, lang, canInternal, onShare, onDispatch, onGolden, onClose, onAnalyze, tracking, onEPlus }: { tracking?: OpportunityTrackingView; onEPlus: () => void; item: Opportunity; lang: Lang; canInternal: boolean; onShare: () => void; onDispatch: () => void; onGolden: () => void; onClose: () => void; onAnalyze: () => Promise<void> }) {
   const [tab, setTab] = useState<OpportunityTab>("insight");
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState("");
-  const contact = contactStatus(item, lang);
-    // Use the real saved English analysis when English is selected; only fall back
-    // to the legacy top-level fields for records that have not been backfilled yet.
-    const localizedAnalysisText = item.opportunityAnalysis
-      ? (lang === "en"
-          ? item.opportunityAnalysis.bilingualAnalysis?.en
-          : item.opportunityAnalysis.bilingualAnalysis?.zh)
-      : undefined;
-    const displayedAnalysis = item.opportunityAnalysis
-      ? {
-          ...item.opportunityAnalysis,
-          ...localizedAnalysisText,
-          demandSummary: localizedAnalysisText?.demandSummary ?? item.opportunityAnalysis.demandSummary,
-          recommendedHuaweiSolutions: localizedAnalysisText?.recommendedHuaweiSolutions ?? item.opportunityAnalysis.recommendedHuaweiSolutions,
-          scoreRationale: localizedAnalysisText?.scoreRationale ?? item.opportunityAnalysis.scoreRationale,
-          risks: localizedAnalysisText?.risks ?? item.opportunityAnalysis.risks,
-          nextActions: localizedAnalysisText?.nextActions ?? item.opportunityAnalysis.nextActions,
-          evidence: localizedAnalysisText?.evidence ?? item.opportunityAnalysis.evidence,
-          factsVsInference: localizedAnalysisText?.factsVsInference ?? item.opportunityAnalysis.factsVsInference,
-        }
-      : undefined;
-  
+  const contact = contactStatus(original, lang);
+  const item = opportunityDetails(original, lang);
+  const displayedAnalysis = item.opportunityAnalysis;
+  const milestones = parseMilestoneRoadmap(item.keyProjectMilestones || "", lang);
   const tabPanel = {
     role: "tabpanel", id: "detail-tab-panel", "aria-labelledby": `detail-tab-${tab}`, tabIndex: 0,
   };
@@ -415,9 +274,9 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
       <div className="detail-head">
         <div>
           <div className="eyebrow"><span className={`priority-pill ${priorityClass[item.priority]}`}>{item.priority}</span>{item.id}</div>
-          <h2>{lang === "zh" ? item.title : item.titleEn}</h2>
-          <p className="en-title">{lang === "zh" ? item.titleEn : item.title}</p>
-          <div className="tag-row"><span>{localTerm(lang,item.country)} · {item.city}</span><span>{localTerm(lang,item.industry)}</span><span>{localTerm(lang,item.stage)}</span><span>{tr(lang,"更新","Updated")} {item.updated}</span>
+          <h2>{item.title}</h2>
+          {lang === "zh" && item.titleEn && item.titleEn !== item.title && <p className="en-title">{item.titleEn}</p>}
+          <div className="tag-row"><span>{item.country} · {item.city}</span><span>{item.industry}</span><span>{item.stage}</span><span>{tr(lang,"更新","Updated")} {item.updated}</span>
             {canInternal && tracking?.status === "eplus" && <EPlusOutcomeTag outcome={tracking.eplus?.outcome} lang={lang}/>}
           </div>
         </div>
@@ -443,7 +302,7 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
         <section className="project-background">
           <div className="section-label">{tr(lang,"项目背景与介绍","Project background & overview")} <span>{tr(lang,"来源记录","Source record")}</span></div>
           {item.summary && !/^(?:GitHub Actions从MEED自动采集|MEED自动采集|手工录入机会，等待补充)/i.test(item.summary.trim())
-            ? <p>{exportText(lang,item.summary)}</p>
+            ? <p>{item.summary}</p>
             : <p className="background-missing">{tr(lang,"当前记录尚未包含可核验的项目背景介绍。请在下一次采集时读取信源原文，或由管理员补充；不以项目名称推测项目内容。","This record does not yet contain a verifiable project description. Fetch the source text on the next ingestion run or have an administrator add it; do not infer project details from the title.")}</p>}
         </section>
         {canInternal && item.opportunityAnalysis ? <section className="saved-opportunity-analysis" style={{margin:"14px 0",padding:16,border:"1px solid var(--line, #d9dee7)",borderRadius:12,background:"var(--panel, #fff)"}}>
@@ -453,12 +312,12 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
           </div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8,marginBottom:14}}>
             <div style={{padding:10,borderRadius:9,background:"var(--surface, #f5f7fa)"}}><small>{tr(lang,"匹配度","Solution fit")}</small><div style={{fontSize:"1.5625rem",fontWeight:750,lineHeight:1.25}}>{displayedAnalysis!.fitScore}<span style={{fontSize:"var(--text-copy)",fontWeight:500}}>/100</span></div></div>
-            <div style={{padding:10,borderRadius:9,background:"var(--surface, #f5f7fa)"}}><small>{tr(lang,"优先级","Priority")}</small><div style={{fontSize:"1.25rem",fontWeight:750,marginTop:5}}>{localTerm(lang,displayedAnalysis!.priority)}</div></div>
+            <div style={{padding:10,borderRadius:9,background:"var(--surface, #f5f7fa)"}}><small>{tr(lang,"优先级","Priority")}</small><div style={{fontSize:"1.25rem",fontWeight:750,marginTop:5}}>{displayedAnalysis!.priority}</div></div>
             <div style={{padding:10,borderRadius:9,background:"var(--surface, #f5f7fa)"}}><small>{tr(lang,"方案方向","Solutions")}</small><div style={{fontSize:"1.25rem",fontWeight:750,marginTop:5}}>{displayedAnalysis!.recommendedHuaweiSolutions.length}</div></div>
           </div>
-          <div className="saved-analysis-subsection"><strong>{tr(lang,"核心判断","Key takeaway")}</strong><p>{exportText(lang,displayedAnalysis!.demandSummary)}</p></div>
+          <div className="saved-analysis-subsection"><strong>{tr(lang,"核心判断","Key takeaway")}</strong><p>{displayedAnalysis!.demandSummary}</p></div>
           <div className="saved-analysis-subsection"><strong>{tr(lang,"华为推荐方案","Recommended Huawei solutions")}</strong>
-            {displayedAnalysis!.recommendedHuaweiSolutions.length ? <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:8,marginTop:8}}>{displayedAnalysis!.recommendedHuaweiSolutions.map((solution,index)=><div key={index} style={{padding:10,border:"1px solid var(--line, #d9dee7)",borderRadius:9,display:"flex",gap:8,alignItems:"flex-start"}}><span style={{fontSize:"1rem",fontWeight:750,color:"var(--accent, #2563eb)"}}>{String(index+1).padStart(2,"0")}</span><span>{exportText(lang,solution)}</span></div>)}</div> : <p>{tr(lang,"现有证据不足以确认具体方案，需先核实项目范围。","Evidence is insufficient to confirm a solution; validate the project scope first.")}</p>}
+            {displayedAnalysis!.recommendedHuaweiSolutions.length ? <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:8,marginTop:8}}>{displayedAnalysis!.recommendedHuaweiSolutions.map((solution,index)=><div key={index} style={{padding:10,border:"1px solid var(--line, #d9dee7)",borderRadius:9,display:"flex",gap:8,alignItems:"flex-start"}}><span style={{fontSize:"1rem",fontWeight:750,color:"var(--accent, #2563eb)"}}>{String(index+1).padStart(2,"0")}</span><span>{solution}</span></div>)}</div> : <p>{tr(lang,"现有证据不足以确认具体方案，需先核实项目范围。","Evidence is insufficient to confirm a solution; validate the project scope first.")}</p>}
           </div>
           <details style={{marginTop:12,border:"1px solid var(--line, #d9dee7)",borderRadius:12,overflow:"hidden",background:"var(--surface, #f8fafc)"}}>
             <summary style={{cursor:"pointer",fontWeight:700,listStyle:"none",display:"flex",alignItems:"center",gap:10,padding:"13px 14px",background:"var(--panel, #fff)"}}>
@@ -469,35 +328,35 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
             <div style={{padding:12,display:"grid",gap:10}}>
               <div style={{border:"1px solid #bfdbfe",borderLeft:"4px solid #3b82f6",borderRadius:10,padding:"12px 14px",background:"var(--panel, #fff)"}}>
                 <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}><span aria-hidden="true" style={{fontSize:"1.125rem"}}>🎯</span><strong>{tr(lang,"为什么这样评分","Why this score")}</strong><span style={{marginLeft:"auto",fontSize:"var(--text-copy)",fontWeight:700,color:"#2563eb",background:"#dbeafe",borderRadius:999,padding:"3px 7px"}}>{tr(lang,"匹配依据","RATIONALE")}</span></div>
-                <p style={{margin:0,lineHeight:1.65,fontSize:"1rem"}}>{exportText(lang,displayedAnalysis!.scoreRationale)}</p>
+                <p style={{margin:0,lineHeight:1.65,fontSize:"1rem"}}>{displayedAnalysis!.scoreRationale}</p>
               </div>
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:10}}>
                 <div style={{border:"1px solid #fed7aa",borderRadius:10,padding:"12px 14px",background:"var(--panel, #fff)"}}>
                   <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}><span aria-hidden="true" style={{fontSize:"1.125rem"}}>⚠️</span><strong>{tr(lang,"风险与待确认","Risks to verify")}</strong><span style={{marginLeft:"auto",fontSize:"var(--text-copy)",opacity:.65}}>{displayedAnalysis!.risks.slice(0,3).length}</span></div>
-                  {displayedAnalysis!.risks.slice(0,3).length ? <div style={{display:"grid",gap:8}}>{displayedAnalysis!.risks.slice(0,3).map((risk,index)=><div key={index} style={{display:"grid",gridTemplateColumns:"24px minmax(0,1fr)",gap:8,alignItems:"start",fontSize:"1rem",lineHeight:1.55}}><span style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:23,height:23,borderRadius:7,background:"#ffedd5",color:"#9a3412",fontWeight:750,fontSize:"var(--text-copy)"}}>{String(index+1).padStart(2,"0")}</span><span>{exportText(lang,risk)}</span></div>)}</div> : <p style={{margin:0,fontSize:"1rem",opacity:.7}}>{tr(lang,"暂无明确风险记录，仍需结合项目证据核实。","No explicit risks recorded; validate against project evidence.")}</p>}
+                  {displayedAnalysis!.risks.slice(0,3).length ? <div style={{display:"grid",gap:8}}>{displayedAnalysis!.risks.slice(0,3).map((risk,index)=><div key={index} style={{display:"grid",gridTemplateColumns:"24px minmax(0,1fr)",gap:8,alignItems:"start",fontSize:"1rem",lineHeight:1.55}}><span style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:23,height:23,borderRadius:7,background:"#ffedd5",color:"#9a3412",fontWeight:750,fontSize:"var(--text-copy)"}}>{String(index+1).padStart(2,"0")}</span><span>{risk}</span></div>)}</div> : <p style={{margin:0,fontSize:"1rem",opacity:.7}}>{tr(lang,"暂无明确风险记录，仍需结合项目证据核实。","No explicit risks recorded; validate against project evidence.")}</p>}
                 </div>
                 <div style={{border:"1px solid #bbf7d0",borderRadius:10,padding:"12px 14px",background:"var(--panel, #fff)"}}>
                   <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}><span aria-hidden="true" style={{fontSize:"1.125rem"}}>🧭</span><strong>{tr(lang,"建议下一步","Recommended next steps")}</strong><span style={{marginLeft:"auto",fontSize:"var(--text-copy)",opacity:.65}}>{displayedAnalysis!.nextActions.slice(0,3).length}</span></div>
-                  {displayedAnalysis!.nextActions.slice(0,3).length ? <div style={{display:"grid",gap:8}}>{displayedAnalysis!.nextActions.slice(0,3).map((action,index)=><div key={index} style={{display:"grid",gridTemplateColumns:"24px minmax(0,1fr)",gap:8,alignItems:"start",fontSize:"1rem",lineHeight:1.55}}><span style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:23,height:23,borderRadius:7,background:"#dcfce7",color:"#166534",fontWeight:750,fontSize:"var(--text-copy)"}}>{String(index+1).padStart(2,"0")}</span><span>{exportText(lang,action)}</span></div>)}</div> : <p style={{margin:0,fontSize:"1rem",opacity:.7}}>{tr(lang,"建议先确认业主、预算和ICT范围。","First validate the owner, budget and ICT scope.")}</p>}
+                  {displayedAnalysis!.nextActions.slice(0,3).length ? <div style={{display:"grid",gap:8}}>{displayedAnalysis!.nextActions.slice(0,3).map((action,index)=><div key={index} style={{display:"grid",gridTemplateColumns:"24px minmax(0,1fr)",gap:8,alignItems:"start",fontSize:"1rem",lineHeight:1.55}}><span style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:23,height:23,borderRadius:7,background:"#dcfce7",color:"#166534",fontWeight:750,fontSize:"var(--text-copy)"}}>{String(index+1).padStart(2,"0")}</span><span>{action}</span></div>)}</div> : <p style={{margin:0,fontSize:"1rem",opacity:.7}}>{tr(lang,"建议先确认业主、预算和ICT范围。","First validate the owner, budget and ICT scope.")}</p>}
                 </div>
               </div>
-              {displayedAnalysis!.factsVsInference ? <div style={{border:"1px solid var(--line, #d9dee7)",borderRadius:10,padding:"12px 14px",background:"var(--panel, #fff)"}}><div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}><span aria-hidden="true" style={{fontSize:"1.125rem"}}>🔎</span><strong>{tr(lang,"事实与推断","Facts vs. inference")}</strong></div><div style={{display:"grid",gap:8}}>{displayedAnalysis!.factsVsInference.split(/\n+/).map((part)=>part.trim()).filter(Boolean).map((part,index)=><div key={index} style={{display:"grid",gridTemplateColumns:"24px minmax(0,1fr)",gap:8,alignItems:"start",fontSize:"1rem",lineHeight:1.65}}><span style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:23,height:23,borderRadius:7,background:"var(--surface, #eef2ff)",color:"var(--accent, #2563eb)",fontWeight:750,fontSize:"var(--text-copy)"}}>{String(index+1).padStart(2,"0")}</span><span>{exportText(lang,part)}</span></div>)}</div></div> : null}
+              {displayedAnalysis!.factsVsInference ? <div style={{border:"1px solid var(--line, #d9dee7)",borderRadius:10,padding:"12px 14px",background:"var(--panel, #fff)"}}><div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}><span aria-hidden="true" style={{fontSize:"1.125rem"}}>🔎</span><strong>{tr(lang,"事实与推断","Facts vs. inference")}</strong></div><div style={{display:"grid",gap:8}}>{displayedAnalysis!.factsVsInference.split(/\n+/).map((part)=>part.trim()).filter(Boolean).map((part,index)=><div key={index} style={{display:"grid",gridTemplateColumns:"24px minmax(0,1fr)",gap:8,alignItems:"start",fontSize:"1rem",lineHeight:1.65}}><span style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:23,height:23,borderRadius:7,background:"var(--surface, #eef2ff)",color:"var(--accent, #2563eb)",fontWeight:750,fontSize:"var(--text-copy)"}}>{String(index+1).padStart(2,"0")}</span><span>{part}</span></div>)}</div></div> : null}
             </div>
           </details>
         </section> : null}
         <div className="metric-grid">
-          <div><small>{tr(lang,"项目总额","Project value")}</small><strong>{exportText(lang,item.value)}</strong></div>
-          {canInternal ? <div><small>{tr(lang,"华为可服务空间","Huawei addressable")}</small><strong>{exportText(lang,item.addressable)}</strong></div> : null}
-          {canInternal ? <div><small>{tr(lang,"参与空间","Participation space")}</small><strong>{localTerm(lang,item.participation)}</strong></div> : null}
-          {canInternal ? <div><small>{tr(lang,"赢单判断","Win assessment")}</small><strong>{localTerm(lang,item.win)}</strong></div> : null}
-          <div><small>{tr(lang,"资金状态","Funding status")}</small><strong className="smaller">{exportText(lang,item.funding)}</strong></div>
-          <div><small>{tr(lang,"关键节点","Key milestone")}</small><strong className={item.daysLeft !== null && item.daysLeft <= 14 ? "danger-text" : ""}>{exportText(lang,item.deadline)}</strong></div>
+          <div><small>{tr(lang,"项目总额","Project value")}</small><strong>{item.value}</strong></div>
+          {canInternal ? <div><small>{tr(lang,"华为可服务空间","Huawei addressable")}</small><strong>{item.addressable}</strong></div> : null}
+          {canInternal ? <div><small>{tr(lang,"参与空间","Participation space")}</small><strong>{item.participation}</strong></div> : null}
+          {canInternal ? <div><small>{tr(lang,"赢单判断","Win assessment")}</small><strong>{item.win}</strong></div> : null}
+          <div><small>{tr(lang,"资金状态","Funding status")}</small><strong className="smaller">{item.funding}</strong></div>
+          <div><small>{tr(lang,"关键节点","Key milestone")}</small><strong className={item.daysLeft !== null && item.daysLeft <= 14 ? "danger-text" : ""}>{item.deadline}</strong></div>
           <div><small>{tr(lang,"联系人状态","Contact status")}</small><strong className="smaller">{contact.label}</strong><em>{contact.note}</em></div>
         </div>
         <div className="two-column">
           {canInternal ? <div className="subsection">
             <div className="section-label">{tr(lang,"竞争态势","Competition")} <span>{tr(lang,"证据约束","Evidence-bound")}</span></div>
-            <div className="competitor-list">{item.competitors.map((competitor) => <div key={competitor.name}><span className="type-chip">{localTerm(lang,competitor.type)}</span><strong>{competitor.name}</strong><small>{exportText(lang,competitor.note)}</small></div>)}</div>
+            <div className="competitor-list">{item.competitors.map((competitor,index) => <div key={index}><span className="type-chip">{competitor.type}</span><strong>{competitor.name}</strong><small>{competitor.note}</small></div>)}</div>
           </div> : <div className="subsection partner-safe-panel"><div className="section-label">{tr(lang,"伙伴可协同事项","Partner collaboration")}</div><p>{tr(lang,"请围绕客户入口、投标资格、本地交付、售后服务和需要华为澄清的技术问题进行反馈。","Please provide feedback on customer access, bid qualification, local delivery, service capability and technical clarifications needed from Huawei.")}</p></div>}
         </div>
       </div>}
@@ -505,10 +364,10 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
       {canInternal && tab === "score" && <div {...tabPanel} className="tab-content score-view">
         {item.opportunityAnalysis ? <>
           <div className="score-explainer"><ScoreRing value={item.score} size="large"/><div><h3>{tr(lang,"GPT 统一评分 · 项目范围与华为方案匹配度","Single GPT score · Project-to-Huawei solution fit")}</h3><p>{tr(lang,"列表、排序、评分环和本页统一采用已保存的 GPT fitScore。该分数衡量项目范围与华为方案的匹配程度，不代表中标概率或项目总金额。","Lists, sorting, score rings and this view all use the saved GPT fitScore. It measures project-scope fit with Huawei solutions, not win probability or total project value.")}</p></div></div>
-          <div className="saved-analysis-subsection"><strong>{tr(lang,"统一评分依据","Authoritative score rationale")}</strong><p>{exportText(lang,displayedAnalysis!.scoreRationale)}</p></div>
+          <div className="saved-analysis-subsection"><strong>{tr(lang,"统一评分依据","Authoritative score rationale")}</strong><p>{displayedAnalysis!.scoreRationale}</p></div>
         </> : <>
           <div className="score-explainer"><ScoreRing value={item.score} size="large"/><div><h3>{item.priority} · {item.priority === "P0" ? tr(lang,"重点经营","Key engagement") : item.priority === "P1" ? tr(lang,"优先培育","Priority nurture") : tr(lang,"选择性跟踪","Selective watch")}</h3><p>{tr(lang,`基础维度合计 ${item.score + item.risk} 分，风险扣减 ${item.risk} 分。P0 需同时满足四项硬门槛。`,`Base score ${item.score + item.risk}, risk deduction ${item.risk}. P0 opportunities must pass all four hard gates.`)}</p></div></div>
-          <div className="score-bars">{item.scoreParts.map(part => <div key={part.label}><span>{localTerm(lang,part.label)}</span><div><i style={{width:`${part.value / part.total * 100}%`}}></i></div><strong>{part.value}/{part.total}</strong>{part.rationale ? <small className="score-rationale">{exportText(lang,part.rationale)}</small> : null}</div>)}</div>
+          <div className="score-bars">{item.scoreParts.map(part => <div key={part.label}><span>{part.label}</span><div><i style={{width:`${part.value / part.total * 100}%`}}></i></div><strong>{part.value}/{part.total}</strong>{part.rationale ? <small className="score-rationale">{part.rationale}</small> : null}</div>)}</div>
         </>}
       </div>}
 
@@ -529,27 +388,27 @@ function DetailPanel({ item, lang, canInternal, onShare, onDispatch, onGolden, o
 
       {tab === "evidence" && <div {...tabPanel} className="tab-content evidence-view">
         {(() => {
-          const sourceLink = getOpportunitySourceUrl(item);
-          return <div className="source-card"><span className="source-logo">M+</span><div><strong>{item.source}</strong><small>{tr(lang,"最近校验","Last verified")}：{item.updated} · {sourceLink.direct ? tr(lang,"已匹配原始来源链接","Original source URL available") : tr(lang,"未保存直达链接，将按项目名称检索原始记录","No direct URL saved; search original records by project name")}</small></div><a className="source-open" href={sourceLink.url} target="_blank" rel="noopener noreferrer">{sourceLink.direct ? tr(lang,"查看原始记录","View source") : tr(lang,"搜索原始记录","Search source")} ↗</a></div>;
+          const sourceLink = getOpportunitySourceUrl(original);
+          return <div className="source-card"><span className="source-logo">M+</span><div><strong>{item.source}</strong><small>{tr(lang,"最近校验：","Last verified: ")}{item.updated} · {sourceLink.direct ? tr(lang,"已匹配原始来源链接","Original source URL available") : tr(lang,"未保存直达链接，将按项目名称检索原始记录","No direct URL saved; search original records by project name")}</small></div><a className="source-open" href={sourceLink.url} target="_blank" rel="noopener noreferrer">{sourceLink.direct ? tr(lang,"查看原始记录","View source") : tr(lang,"搜索原始记录","Search source")} ↗</a></div>;
         })()}
-        {item.evidence.map((evidence, index) => <div className="evidence-item" key={evidence}><span>{String(index + 1).padStart(2,'0')}</span><p>{exportText(lang,evidence)}</p><small>{tr(lang,"已引用","Cited")}</small></div>)}
+        {item.evidence.map((evidence, index) => <div className="evidence-item" key={index}><span>{String(index + 1).padStart(2,'0')}</span><p>{evidence}</p><small>{tr(lang,"已引用","Cited")}</small></div>)}
         <div className="evidence-note">{tr(lang,"AI 只基于已保存证据生成判断。缺失字段会降低置信度，不会被自动补全。","AI conclusions use saved evidence only. Missing fields lower confidence and are never fabricated.")}</div>
       </div>}
 
       {tab === "actions" && <div {...tabPanel} className="tab-content action-view">
-        {item.actions.map((action, index) => <div className="action-item" key={action.horizon}><button aria-label={tr(lang,"标记完成","Mark done")}>{action.done ? "✓" : index + 1}</button><div><span>{localText(lang, action.horizon, "Timing to be confirmed")}</span><strong>{canInternal ? localText(lang, action.text, "Action to be verified") : tr(lang,"反馈客户入口、投标资格和资源投入","Confirm customer access, bid qualification and resource commitment")}</strong>{canInternal ? <small>{tr(lang,"建议 Owner：","Suggested owner: ")}{localText(lang, action.owner, "owner to be assigned")}</small> : <small>{tr(lang,"通过伙伴经理汇总反馈","Feedback through the Huawei partner manager")}</small>}</div></div>)}
+        {item.actions.map((action, index) => <div className="action-item" key={action.horizon}><button aria-label={tr(lang,"标记完成","Mark done")}>{action.done ? "✓" : index + 1}</button><div><span>{action.horizon}</span><strong>{canInternal ? action.text : tr(lang,"反馈客户入口、投标资格和资源投入","Confirm customer access, bid qualification and resource commitment")}</strong>{canInternal ? <small>{tr(lang,"建议 Owner：","Suggested owner: ")}{action.owner}</small> : <small>{tr(lang,"通过伙伴经理汇总反馈","Feedback through the Huawei partner manager")}</small>}</div></div>)}
         {canInternal ? <button className="add-action">＋ {tr(lang,"添加跟进动作","Add follow-up")}</button> : null}
       </div>}
 
       {tab === "milestones" && <div {...tabPanel} className="tab-content intelligence-view">
         <div className="milestone-roadmap-head">
           <div><div className="section-label">{tr(lang,"项目关键节点路线图","Project milestone roadmap")}</div><p>{tr(lang,"按来源记录顺序梳理关键节点；仅在原文提供时显示日期，不推测缺失时间。","Milestones are arranged in source order. Dates appear only when present in the source; missing dates are not inferred.")}</p></div>
-          <span className="roadmap-count">{parseMilestoneRoadmap(item.keyProjectMilestones || "", lang).length} {tr(lang,"个节点","steps")}</span>
+          <span className="roadmap-count">{milestones.length} {tr(lang,"个节点",milestones.length === 1 ? "step" : "steps")}</span>
         </div>
         {item.keyProjectMilestones ? <div className="milestone-roadmap">
-          {parseMilestoneRoadmap(item.keyProjectMilestones, lang).map((step, index) => (
+          {milestones.map((step, index) => (
             <article className="milestone-step" key={index}>
-              <div className="milestone-rail"><span className="milestone-dot">{String(index + 1).padStart(2, "0")}</span>{index < parseMilestoneRoadmap(item.keyProjectMilestones || "", lang).length - 1 ? <span className="milestone-connector" /> : null}</div>
+              <div className="milestone-rail"><span className="milestone-dot">{String(index + 1).padStart(2, "0")}</span>{index < milestones.length - 1 ? <span className="milestone-connector" /> : null}</div>
               <div className="milestone-card">
                 <div className="milestone-card-top"><span className="milestone-stage">{tr(lang,"关键节点","MILESTONE")} {String(index + 1).padStart(2, "0")}</span>{step.date ? <time className="milestone-date">{step.date}</time> : <span className="milestone-date undated">{tr(lang,"日期未注明","Date not specified")}</span>}</div>
                 <h3>{step.title}</h3>
@@ -613,7 +472,7 @@ function CommandView({ lang, controls, openFollowUp, tasks, now, dispatch, queue
       <section className="panel focus-list">
         <div className="panel-head"><div><span className="section-kicker">FOCUS NOW</span><h2>{tr(lang,"重点机会","Priority opportunities")}</h2></div><button onClick={() => openOpportunity(items[0])}>{tr(lang,"查看首条","Open first")} →</button></div>
         {items.slice(0,4).map((item, index) => <button className="focus-item" key={item.id} onClick={() => openOpportunity(item)}>
-          <span className="rank">0{index + 1}</span><span className="focus-name"><strong>{lang === "zh" ? item.title : item.titleEn}</strong><small>{localTerm(lang,item.country)} · {localTerm(lang,item.industry)} · {localTerm(lang,item.stage)}</small></span><span className="focus-space"><small>{tr(lang,"空间","Space")}</small><strong>{exportText(lang,item.addressable)}</strong></span><span className={`focus-priority ${priorityClass[item.priority]}`}>{item.priority}<small>{item.score}{tr(lang,"分"," pts")}</small></span><span className="arrow">›</span>
+          <span className="rank">0{index + 1}</span><span className="focus-name"><strong>{opportunityTitle(item,lang)}</strong><small>{localTerm(lang,item.country)} · {localTerm(lang,item.industry)} · {localTerm(lang,item.stage)}</small></span><span className="focus-space"><small>{tr(lang,"空间","Space")}</small><strong>{localText(lang,item.addressable)}</strong></span><span className={`focus-priority ${priorityClass[item.priority]}`}>{item.priority}<small>{item.score}{tr(lang,"分"," pts")}</small></span><span className="arrow">›</span>
         </button>)}
       </section>
       <section className="panel market-map">
@@ -695,7 +554,7 @@ function UpdatesView({ lang, scanRuns }: { lang: Lang; scanRuns: SourceScanRunVi
                 </div>
                 <em className={"status " + (complete ? "active" : "review")}>{complete ? tr(lang, "已完成", "Completed") : run.status === "failed" ? tr(lang,"失败","Failed") : tr(lang,"部分完成","Partial")}</em>
               </div>
-              <p className="refresh-run-summary">{run.summary}</p>
+              <p className="refresh-run-summary">{localText(lang,run.summary,`${added} new opportunities, ${changed} updated projects and ${run.promotedCount} candidates.`)}</p>
               <div className="refresh-metric-grid">
                 <div className="refresh-metric"><span>{tr(lang, "新增机会", "New opportunities")}</span><strong>{added}</strong></div>
                 <div className="refresh-metric"><span>{tr(lang, "已有项目变化", "Existing projects changed")}</span><strong>{changed}</strong></div>
@@ -707,7 +566,7 @@ function UpdatesView({ lang, scanRuns }: { lang: Lang; scanRuns: SourceScanRunVi
                     <div className="refresh-project-list">
                       {(details.newlyAddedTop5 || []).map((item, rank) => <div className="refresh-project-row" key={item.id}>
                         <span className="refresh-rank">{rank + 1}</span>
-                        <div className="refresh-project-main"><strong>{item.title || tr(lang, "未命名项目", "Untitled project")}</strong><small>{[item.country, item.industry].filter(Boolean).join(" · ") || "—"}</small></div>
+                        <div className="refresh-project-main"><strong>{opportunityTitle(item,lang)}</strong><small>{[item.country, item.industry].filter(Boolean).map(value => localTerm(lang, value!)).join(" · ") || "—"}</small></div>
                         <span className={"priority-pill " + (priorityClass[item.priority as keyof typeof priorityClass] || "watch")}>{item.priority || "—"}</span>
                         <div className="refresh-project-score"><strong>{item.score ?? "—"}</strong><small>{tr(lang, "评分", "Score")}</small></div>
                         <span className="refresh-project-value">{item.projectValue == null ? "—" : "USD " + item.projectValue + "M"}</span>
@@ -719,7 +578,7 @@ function UpdatesView({ lang, scanRuns }: { lang: Lang; scanRuns: SourceScanRunVi
                 <h3>{tr(lang, "发生变化的已有项目", "Existing projects with changes")}</h3>
                 <div className="refresh-changed-list">
                   {(details.changedOpportunities || []).slice(0, 10).map(item => <div className="refresh-changed-row" key={item.id}>
-                    <strong>{item.title || item.id}</strong><div>{item.changedFields.map(field => <span className="refresh-field-chip" key={field}>{fieldLabel(field)}</span>)}</div>
+                    <strong>{opportunityTitle(item,lang)}</strong><div>{item.changedFields.map(field => <span className="refresh-field-chip" key={field}>{fieldLabel(field)}</span>)}</div>
                   </div>)}
                 </div>
               </section>}
@@ -849,7 +708,7 @@ function MtlContentImportModal({ lang, close, onCreate }: { lang: Lang; close: (
       <label className="wide"><span>{tr(lang,"标题","Title")}</span><input value={form.title} onChange={event=>update("title",event.target.value)} placeholder={tr(lang,"如：油气客户拜访纪要","e.g. Oil & gas customer meeting minutes")}/></label>
       <label className="wide"><span>{tr(lang,"英文标题","English title")}</span><input value={form.titleEn} onChange={event=>update("titleEn",event.target.value)}/></label>
       <label><span>{tr(lang,"内容类型","Content type")}</span><select value={form.type} onChange={event=>update("type",event.target.value)}>{Object.entries(mtlContentTypeLabel).map(([key,label])=><option key={key} value={key}>{tr(lang,label.zh,label.en)}</option>)}</select></label>
-      <label><span>{tr(lang,"国家","Country")}</span><select value={form.country} onChange={event=>update("country",event.target.value)}><option>伊拉克</option><option>约旦</option><option>黎巴嫩</option><option>三国</option></select></label>
+      <label><span>{tr(lang,"国家","Country")}</span><select value={form.country} onChange={event=>update("country",event.target.value)}>{["伊拉克","约旦","黎巴嫩"].map(value => <option key={value} value={value}>{localTerm(lang,value)}</option>)}<option value="三国">{tr(lang,"三国","All three countries")}</option></select></label>
       <label><span>{tr(lang,"行业标签","Industry tag")}</span><input value={form.industry} onChange={event=>update("industry",event.target.value)} list="mtl-industries"/><datalist id="mtl-industries">{industryTagOptions.map(option=><option key={option} value={option}/>)}</datalist></label>
       <label><span>{tr(lang,"推送受众","Audience")}</span><select value={form.audience} onChange={event=>update("audience",event.target.value)}><option value="partner">{tr(lang,"伙伴可见","Partner")}</option><option value="internal">{tr(lang,"仅内部","Internal")}</option><option value="both">{tr(lang,"内外双版","Both")}</option></select></label>
       <label><span>{tr(lang,"状态","Status")}</span><select value={form.status} onChange={event=>update("status",event.target.value)}><option value="review">{tr(lang,"待审核","Review")}</option><option value="draft">{tr(lang,"草稿","Draft")}</option><option value="ready">{tr(lang,"可推送","Ready")}</option></select></label>
@@ -952,7 +811,7 @@ function EmailPushView({ lang, items, canInternal, deliveryStatus, pushJobs, onC
       </section>
       <section className="panel email-package-panel"><div className="panel-head"><div><span className="section-kicker">OPPORTUNITY PACKAGE</span><h2>{tr(lang,"选择机会包","Select opportunity pack")}</h2><span>{tr(lang,"默认选中全量机会点，也可一键切换为P0/P1重点机会。","All opportunities are selected by default; you can switch to P0/P1 priority opportunities in one click.")}</span></div><em className="status active">{selectedItems.length}/{items.length} {tr(lang,"已选","selected")}</em></div>
         <div className="package-actions"><button onClick={selectAllOpportunities}>✓ {tr(lang,"选择全量机会点","Select all opportunities")}</button><button onClick={selectPriorityOpportunities}>☆ {tr(lang,"仅选P0/P1","P0/P1 only")}</button><button onClick={clearOpportunities}>× {tr(lang,"清空","Clear")}</button></div>
-        <div className="email-op-list">{rankedItems.map(item=><label className={selectedIds.has(item.id)?"selected":""} key={item.id}><input type="checkbox" checked={selectedIds.has(item.id)} onChange={()=>toggleOpportunity(item.id)}/><span className={`priority-pill ${priorityClass[item.priority]}`}>{item.priority}</span><div><strong>{lang==="zh"?item.title:item.titleEn}</strong><small>{localTerm(lang,item.country)} · {localTerm(lang,item.industry)} · {audience === "internal" ? tr(lang,"内部评分","Internal score") + ` ${item.score}` : tr(lang,"项目金额","Project value") + ` ${exportText(lang,item.value)}`}</small></div><em>{audience === "internal" ? item.score : localText(lang, item.stage)}</em></label>)}</div>
+        <div className="email-op-list">{rankedItems.map(item=><label className={selectedIds.has(item.id)?"selected":""} key={item.id}><input type="checkbox" checked={selectedIds.has(item.id)} onChange={()=>toggleOpportunity(item.id)}/><span className={`priority-pill ${priorityClass[item.priority]}`}>{item.priority}</span><div><strong>{opportunityTitle(item,lang)}</strong><small>{localTerm(lang,item.country)} · {localTerm(lang,item.industry)} · {audience === "internal" ? tr(lang,"内部评分","Internal score") + ` ${item.score}` : tr(lang,"项目金额","Project value") + ` ${localText(lang,item.value)}`}</small></div><em>{audience === "internal" ? item.score : localText(lang, item.stage)}</em></label>)}</div>
         <div className="email-summary"><strong>{audience === "internal" ? tr(lang,"内部经营版字段","Internal sales fields") : tr(lang,"伙伴安全版字段","Partner-safe fields")}</strong><span>{audience === "internal" ? tr(lang,"项目背景、金额、关键日期、评分、方案与联系人。收件人可针对每个项目填写反馈。","Background, value, dates, score, solutions, contacts and a feedback form for each project.") : tr(lang,"项目摘要、公开里程碑、匹配方案、联系人、确认链接和伙伴动作，不含内部评分、可服务空间和竞争策略。","Project summary, public milestones, matched solutions, contacts, confirmation link and partner actions; no internal scores, addressable scope or competitive strategy.")}</span></div>
       </section>
     </div>
@@ -961,7 +820,7 @@ function EmailPushView({ lang, items, canInternal, deliveryStatus, pushJobs, onC
       <div className="push-history-list">
         {pushJobs.length ? pushJobs.map(job => <article className="push-history-row" key={job.id}>
           <div><strong>{job.actorName}</strong><small>{formatTime(job.createdAt)} · {job.channel.toUpperCase()} · {job.audience === "partner" ? tr(lang,"伙伴","Partner") : tr(lang,"内部","Internal")}</small></div>
-          <div><strong>{job.opportunityTitles.slice(0, 2).join(lang === "zh" ? "、" : ", ")}{job.opportunityTitles.length > 2 ? tr(lang,` 等${job.opportunityTitles.length}项`,` and ${job.opportunityTitles.length - 2} more`) : ""}</strong><small>{job.partnerNames.length ? job.partnerNames.join(lang === "zh" ? "、" : ", ") : job.recipient}</small></div>
+          <div><strong>{job.opportunityTitles.slice(0, 2).map((title,index) => opportunityTitle({ id: job.opportunityIds[index], title }, lang)).join(lang === "zh" ? "、" : ", ")}{job.opportunityTitles.length > 2 ? tr(lang,` 等${job.opportunityTitles.length}项`,` and ${job.opportunityTitles.length - 2} more`) : ""}</strong><small>{job.partnerNames.length ? job.partnerNames.join(lang === "zh" ? "、" : ", ") : job.recipient}</small></div>
           <div><strong>{job.recipientCount || job.recipient.split(/[,;\n]+/).filter(Boolean).length}</strong><small>{tr(lang,"接收人","recipients")}</small></div>
           <div><span className={`sla-pill ${receiptClass(job)}`}>{receiptLabel(job)}</span><small>{receiptDetail(job)}</small></div>
         </article>) : <div className="empty-state compact">{tr(lang,"暂无邮件推送记录；发送后会自动出现在这里。","No push records yet; sends will appear here automatically.")}</div>}
@@ -1237,7 +1096,7 @@ function ImportsView({ lang, scanRuns, onRefreshScans, onManualImport, onTemplat
     <section className="panel latest-ingestion-card">
       <div className="panel-head"><div><span className="section-kicker">MEED + LEVANT MAP · {meedLatestIngestion.verifiedAt}</span><h2>{tr(lang,"黎凡特三国最新机会增量","Latest Levant opportunity delta")}</h2><span>{tr(lang,`${meedLatestIngestion.window}在线核验；黎巴嫩本窗口无新增更新`,`Online verification for ${meedLatestIngestion.window}; no Lebanon updates in this window`)}</span></div><em className="status active">{tr(lang,"已录入机会池","Added to pipeline")}</em></div>
       <div className="latest-summary"><div><strong>{meedLatestIngestion.totalRecords}</strong><span>{tr(lang,"最新记录","latest records")}</span></div><div><strong>{meedLatestIngestion.totalNetValue}</strong><span>{tr(lang,"合计净值","total net value")}</span></div><div><strong>1</strong><span>{tr(lang,"条件培育","conditional nurture")}</span></div><div><strong>1</strong><span>{tr(lang,"观察/运维","watch / O&M")}</span></div></div>
-      <div className="latest-table"><div className="latest-header"><span>MEED ID</span><span>{tr(lang,"项目","Project")}</span><span>{tr(lang,"国家/行业","Country / industry")}</span><span>{tr(lang,"阶段","Stage")}</span><span>{tr(lang,"净值","Net value")}</span><span>{tr(lang,"经营判断","Disposition")}</span></div>{meedLatestIngestion.records.map(record=><div className="latest-row" key={record.id}><span><strong>#{record.id}</strong><small>{record.updated}</small></span><span><strong>{record.title}</strong><small>{record.opportunityId}</small></span><span><strong>{record.country}</strong><small>{record.industry}</small></span><span>{record.stage}</span><span><strong>{record.value}</strong></span><span><em className={record.disposition.startsWith('P1')?'p1':'watch'}>{record.disposition}</em></span></div>)}</div>
+      <div className="latest-table"><div className="latest-header"><span>MEED ID</span><span>{tr(lang,"项目","Project")}</span><span>{tr(lang,"国家/行业","Country / industry")}</span><span>{tr(lang,"阶段","Stage")}</span><span>{tr(lang,"净值","Net value")}</span><span>{tr(lang,"经营判断","Disposition")}</span></div>{meedLatestIngestion.records.map(record=><div className="latest-row" key={record.id}><span><strong>#{record.id}</strong><small>{record.updated}</small></span><span><strong>{record.title}</strong><small>{record.opportunityId}</small></span><span><strong>{record.country}</strong><small>{record.industry}</small></span><span>{record.stage}</span><span><strong>{record.value}</strong></span><span><em className={record.disposition.startsWith('P1')?'p1':'watch'}>{localText(lang,record.disposition)}</em></span></div>)}</div>
       <div className="audit-warning"><strong>{tr(lang,"录入边界：","Ingestion boundary:")}</strong>{tr(lang,"仅使用本次MEED在线清单可验证字段。方案、可服务空间和竞争类型为内部分析，资金、ICT工作包、顾问/EPC及截标日未确认时均标记待核实。","Only fields visible in this MEED listing are treated as verified. Solutions, addressable space and competitor types are internal analysis; funding, ICT scope, consultant/EPC and bid dates remain unverified unless evidenced.")}</div>
     </section>
 
@@ -1247,7 +1106,7 @@ function ImportsView({ lang, scanRuns, onRefreshScans, onManualImport, onTemplat
       <div className="live-section-title"><strong>{tr(lang,"销售意义变化","Sales-relevant changes")}</strong><small>{tr(lang,"自动触发漏斗降级、归档或复核建议","Triggers downgrade, archive or review recommendations")}</small></div>
       <div className="change-grid">{meedLiveVerification.statusChanges.map(change=><div key={change.id}><span>MEED #{change.id}</span><strong>{change.title}</strong><p><del>{change.before}</del><b>→</b><em>{change.after}</em></p><small>{change.action}</small></div>)}</div>
       <div className="live-section-title"><strong>{tr(lang,"华为优先经营判断","Huawei priority engagement assessment")}</strong><small>{tr(lang,"结合在线里程碑、实施角色、方案匹配和风险","Based on online milestones, delivery roles, solution fit and risk")}</small></div>
-      <div className="live-review-list">{meedLiveVerification.priorityReviews.map(review=><article key={review.id}><div className="review-rank"><span>MEED #{review.id}</span><em className={review.judgment.startsWith('P0')?'p0':review.judgment.startsWith('P1')?'p1':'watch'}>{review.judgment}</em></div><h3>{review.title}</h3><div className="review-meta"><span>{review.value}</span><span>{review.stage}</span><span>Confidence {review.confidence}</span></div><p><strong>{tr(lang,"关键信号","Signal")}</strong>{review.signal}</p><p><strong>{tr(lang,"进入路径","Entry path")}</strong>{review.entry}</p><p><strong>{tr(lang,"匹配方案","Solutions")}</strong>{review.solutions}</p><div className="review-risk">⚠ {review.risk}</div></article>)}</div>
+      <div className="live-review-list">{meedLiveVerification.priorityReviews.map(review=><article key={review.id}><div className="review-rank"><span>MEED #{review.id}</span><em className={review.judgment.startsWith('P0')?'p0':review.judgment.startsWith('P1')?'p1':'watch'}>{localText(lang,review.judgment)}</em></div><h3>{review.title}</h3><div className="review-meta"><span>{review.value}</span><span>{review.stage}</span><span>Confidence {review.confidence}</span></div><p><strong>{tr(lang,"关键信号","Signal")}</strong>{localText(lang,review.signal)}</p><p><strong>{tr(lang,"进入路径","Entry path")}</strong>{localText(lang,review.entry)}</p><p><strong>{tr(lang,"匹配方案","Solutions")}</strong>{localText(lang,review.solutions)}</p><div className="review-risk">⚠ {localText(lang,review.risk)}</div></article>)}</div>
     </section>
 
     <section className="panel meed-audit-card">
@@ -1283,7 +1142,7 @@ function ImportsView({ lang, scanRuns, onRefreshScans, onManualImport, onTemplat
 
 function ManualImportModal({ lang, close, onCreated, onToast }: { lang: Lang; close: () => void; onCreated: (item: Opportunity) => void; onToast: (message: string) => void }) {
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ title:"", titleEn:"", country:"伊拉克" as Country, city:"", industry:"政府", stage:"线索发现", priority:"P2" as Priority, score:"55", confidence:"70", projectValue:"", addressableValue:"", currency:"USD", fundingStatus:"", bidDeadline:"", participationSpace:"中" as Opportunity["participation"], winBand:"中" as Opportunity["win"], sourceName:"手工录入", sourceUrl:"", summary:"" });
+  const [form, setForm] = useState({ title:"", titleEn:"", country:"伊拉克" as Country, city:"", industry:tr(lang,"政府","Government"), stage:tr(lang,"线索发现","Lead discovery"), priority:"P2" as Priority, score:"55", confidence:"70", projectValue:"", addressableValue:"", currency:"USD", fundingStatus:"", bidDeadline:"", participationSpace:"中" as Opportunity["participation"], winBand:"中" as Opportunity["win"], sourceName:tr(lang,"手工录入","Manual entry"), sourceUrl:"", summary:"" });
   const update = (key:string,value:string) => setForm(current=>({...current,[key]:value}));
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -1303,10 +1162,10 @@ function ManualImportModal({ lang, close, onCreated, onToast }: { lang: Lang; cl
     <div className="manual-form">
       <label className="wide"><span>{tr(lang,"项目名称 *","Opportunity title *")}</span><input value={form.title} onChange={e=>update("title",e.target.value)} placeholder={tr(lang,"输入中文或常用项目名称","Enter the project title")}/></label>
       <label className="wide"><span>{tr(lang,"英文名称","English title")}</span><input value={form.titleEn} onChange={e=>update("titleEn",e.target.value)}/></label>
-      <label><span>{tr(lang,"国家 *","Country *")}</span><select value={form.country} onChange={e=>update("country",e.target.value)}><option>伊拉克</option><option>约旦</option><option>黎巴嫩</option></select></label>
+      <label><span>{tr(lang,"国家 *","Country *")}</span><select value={form.country} onChange={e=>update("country",e.target.value)}>{["伊拉克","约旦","黎巴嫩"].map(value => <option key={value} value={value}>{localTerm(lang,value)}</option>)}</select></label>
       <label><span>{tr(lang,"城市","City")}</span><input value={form.city} onChange={e=>update("city",e.target.value)}/></label>
-      <label><span>{tr(lang,"行业 *","Industry *")}</span><input list="manual-industries" value={form.industry} onChange={e=>update("industry",e.target.value)}/><datalist id="manual-industries"><option value="政府"/><option value="运营商"/><option value="电力"/><option value="油气"/><option value="交通"/><option value="医疗"/><option value="金融"/><option value="商业"/><option value="教育"/><option value="军队"/></datalist></label>
-      <label><span>{tr(lang,"项目阶段 *","Stage *")}</span><input list="manual-stages" value={form.stage} onChange={e=>update("stage",e.target.value)}/><datalist id="manual-stages"><option value="线索发现"/><option value="Study"/><option value="Design"/><option value="FEED"/><option value="Main Contract PQ"/><option value="Main Contract Bid"/><option value="Bid Evaluation"/><option value="Contract Awarded"/></datalist></label>
+      <label><span>{tr(lang,"行业 *","Industry *")}</span><input list="manual-industries" value={form.industry} onChange={e=>update("industry",e.target.value)}/><datalist id="manual-industries"><option value={localTerm(lang,"政府")}/><option value={localTerm(lang,"运营商")}/><option value={localTerm(lang,"电力")}/><option value={localTerm(lang,"油气")}/><option value={localTerm(lang,"交通")}/><option value={localTerm(lang,"医疗")}/><option value={localTerm(lang,"金融")}/><option value={localTerm(lang,"商业")}/><option value={localTerm(lang,"教育")}/><option value={localTerm(lang,"军队")}/></datalist></label>
+      <label><span>{tr(lang,"项目阶段 *","Stage *")}</span><input list="manual-stages" value={form.stage} onChange={e=>update("stage",e.target.value)}/><datalist id="manual-stages"><option value={localTerm(lang,"线索发现")}/><option value="Study"/><option value="Design"/><option value="FEED"/><option value="Main Contract PQ"/><option value="Main Contract Bid"/><option value="Bid Evaluation"/><option value="Contract Awarded"/></datalist></label>
       <label><span>{tr(lang,"优先级","Priority")}</span><select value={form.priority} onChange={e=>update("priority",e.target.value)}><option>P0</option><option>P1</option><option>P2</option><option>WATCH</option></select></label>
       <label><span>{tr(lang,"内部评分","Internal score")}</span><input type="number" min="0" max="100" value={form.score} onChange={e=>update("score",e.target.value)}/></label>
       <label><span>{tr(lang,"证据置信度 %","Evidence confidence %")}</span><input type="number" min="0" max="100" value={form.confidence} onChange={e=>update("confidence",e.target.value)}/></label>
@@ -1314,8 +1173,8 @@ function ManualImportModal({ lang, close, onCreated, onToast }: { lang: Lang; cl
       <label><span>{tr(lang,"华为可服务金额（百万）","Huawei addressable (million)")}</span><input type="number" min="0" step="0.01" value={form.addressableValue} onChange={e=>update("addressableValue",e.target.value)}/></label>
       <label><span>{tr(lang,"币种","Currency")}</span><select value={form.currency} onChange={e=>update("currency",e.target.value)}><option>USD</option><option>IQD</option><option>JOD</option><option>EUR</option></select></label>
       <label><span>{tr(lang,"截标日期","Bid deadline")}</span><input type="date" value={form.bidDeadline} onChange={e=>update("bidDeadline",e.target.value)}/></label>
-      <label><span>{tr(lang,"参与空间","Participation")}</span><select value={form.participationSpace} onChange={e=>update("participationSpace",e.target.value)}><option>极高</option><option>高</option><option>中</option><option>低</option></select></label>
-      <label><span>{tr(lang,"赢单判断","Win band")}</span><select value={form.winBand} onChange={e=>update("winBand",e.target.value)}><option>高</option><option>中高</option><option>中</option><option>低</option></select></label>
+      <label><span>{tr(lang,"参与空间","Participation")}</span><select value={form.participationSpace} onChange={e=>update("participationSpace",e.target.value)}>{["极高","高","中","低"].map(value => <option key={value} value={value}>{localTerm(lang,value)}</option>)}</select></label>
+      <label><span>{tr(lang,"赢单判断","Win band")}</span><select value={form.winBand} onChange={e=>update("winBand",e.target.value)}>{["高","中高","中","低"].map(value => <option key={value} value={value}>{localTerm(lang,value)}</option>)}</select></label>
       <label className="wide"><span>{tr(lang,"资金状态","Funding status")}</span><input value={form.fundingStatus} onChange={e=>update("fundingStatus",e.target.value)}/></label>
       <label><span>{tr(lang,"来源名称 *","Source name *")}</span><input value={form.sourceName} onChange={e=>update("sourceName",e.target.value)}/></label>
       <label><span>{tr(lang,"来源链接","Source URL")}</span><input value={form.sourceUrl} onChange={e=>update("sourceUrl",e.target.value)} placeholder="https://..."/></label>
@@ -1692,7 +1551,7 @@ export function ExportModal({ items, preselected, lang, canInternal, close, onTo
               else next.delete(item.id);
               selectResponseIds(next);
             }}/>
-            <span><strong>{lang === "zh" ? item.title : item.titleEn || item.title}</strong><small>{item.id} · {localTerm(lang,item.country)} · {localTerm(lang,item.industry)} · {exportText(lang,item.value)}</small></span>
+            <span><strong>{opportunityTitle(item,lang)}</strong><small>{item.id} · {localTerm(lang,item.country)} · {localTerm(lang,item.industry)} · {localText(lang,item.value)}</small></span>
           </label>)}
         </div>
       </section>
@@ -2074,7 +1933,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
       if (country !== "全部国家" && item.country !== country) return false;
       if (priority !== "全部优先级" && item.priority !== priority) return false;
       if (industry !== "全部行业" && !industryFilterMatches(item, industry)) return false;
-      if (query && ![item.title, item.titleEn, item.industry, row?.eplus?.code, row?.eplus?.name]
+      if (query && ![item.title, item.titleEn, item.industry, localTerm(lang,item.industry), localTerm(lang,item.country), localTerm(lang,item.stage), row?.eplus?.code, row?.eplus?.name]
         .some(text => text?.toLowerCase().includes(query))) return false;
       const dateMatches = matchesAddedDate(item.addedOn, range);
       const sent = dispatched.has(item.id);
@@ -2086,7 +1945,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
       return dateMatches && statusMatches;
     });
     return { radarMatches, todayCount, eplusCount, dispatchedCount };
-  }, [allOpportunities, trackingById, dispatched, trackingFilter, country, priority, industry, search, addedFilter, today]);
+  }, [allOpportunities, trackingById, dispatched, trackingFilter, country, priority, industry, search, addedFilter, today, lang]);
   const filtered = useMemo(() => {
     const rows = [...radarMatches];
     const addressableNumber = (value: string) => {
@@ -2280,7 +2139,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
         <div className="user-card"><span className="avatar">{profile.name.split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase()}</span><div className="user-card-info"><strong>{profile.name}</strong><small>{isPartnerUser ? tr(lang,'伙伴安全视图','Partner-safe view') : profile.identityType === "huawei_admin" ? tr(lang,'华为管理员视图','Huawei admin view') : tr(lang,'华为员工视图','Huawei staff view')}</small><LogoutButton lang={lang}/></div><em>{profile.identityType === "partner" ? "SAFE" : "OPEN"}</em></div></div>
     </aside>
     <main className="main-area">
-      <div className="platform-contacts-line"><span><b>平台管理：</b>李辉 00621351</span><i aria-hidden="true">·</i><span><b>伙伴跟踪：</b>沈祺欣 00617973</span></div>
+      <div className="platform-contacts-line"><span><b>{tr(lang,"平台管理：","Platform admin: ")}</b>{tr(lang,"李辉","Li Hui")} 00621351</span><i aria-hidden="true">·</i><span><b>{tr(lang,"伙伴跟踪：","Partner follow-up: ")}</b>{tr(lang,"沈祺欣","Shen Qixin")} 00617973</span></div>
       <header className="topbar">
         <button type="button" className="sidebar-toggle" aria-controls="navigation" aria-expanded={!sidebarCollapsed}
           aria-label={sidebarLabel} title={sidebarLabel} onClick={() => setSidebarCollapsed(value => !value)}>
@@ -2335,7 +2194,7 @@ export function OpsConsole({ dispatchOwners: initialDispatchOwners, initialNow, 
               </button>
             </>}
           </div>
-          {trackingFilter === "archived" && canInternal ? <section className="panel archive-records"><div className="panel-head"><div><span className="section-kicker">ARCHIVE &amp; AUDIT</span><h2>{tr(lang,"已归档机会点","Archived opportunities")}</h2><span>{tr(lang,"归档不会删除原始机会资料；退出跟踪和恢复操作均保留在审计日志中。","Archiving preserves source opportunity data; archive and restore actions are retained in the audit log.")}</span></div><em className="status">{filtered.length} {tr(lang,"条归档","archived")}</em></div>{filtered.length ? filtered.map(item=>{const record=trackingById.get(item.id);return <article className="archive-record" key={item.id}><div className="archive-record-main"><strong>{lang==="zh"?item.title:item.titleEn}</strong><small>{item.id} · {localTerm(lang,item.country)} · {localTerm(lang,item.industry)}</small>{item.addedOn && <time dateTime={item.addedOn}>{tr(lang,"入库","Added")} · {item.addedOn}</time>}<p>{record?.reason || tr(lang,"未记录理由","No reason recorded")}</p><span>{tr(lang,"操作人","By")}：{record?.updatedBy || "—"} · {record?.updatedAt ? new Date(record.updatedAt).toLocaleString(lang==="zh"?"zh-CN":"en-GB") : "—"}</span></div><button disabled={trackingSaving} onClick={()=>void submitTrackingChange("tracked",[item.id])}>{tr(lang,"恢复跟踪","Restore tracking")}</button></article>}) : <div className="dispatch-empty-state">{tr(lang,"暂无归档机会点","No archived opportunities")}</div>}</section> : null}<div className="radar-layout" style={{display:trackingFilter === "archived" && canInternal ? "none" : undefined}}><section className="panel radar-list-panel"><div className="list-labels"><span>{canInternal ? tr(lang,"优先级 / 项目","Priority / project") : tr(lang,"共享 / 项目","Shared / project")}</span><span>{canInternal ? tr(lang,"可服务空间","Addressable") : tr(lang,"项目金额","Project value")}</span><span>{tr(lang,"时间窗口","Window")}</span><span>{canInternal ? tr(lang,"评分","Score") : tr(lang,"范围","Scope")}</span></div>{!filtered.length && <div className="dispatch-empty-state" role="status">{trackingFilter === "dispatched" ? tr(lang,"当前筛选条件下暂无已分发待跟进的机会。","No dispatched opportunities match these filters.") :
+          {trackingFilter === "archived" && canInternal ? <section className="panel archive-records"><div className="panel-head"><div><span className="section-kicker">ARCHIVE &amp; AUDIT</span><h2>{tr(lang,"已归档机会点","Archived opportunities")}</h2><span>{tr(lang,"归档不会删除原始机会资料；退出跟踪和恢复操作均保留在审计日志中。","Archiving preserves source opportunity data; archive and restore actions are retained in the audit log.")}</span></div><em className="status">{filtered.length} {tr(lang,"条归档","archived")}</em></div>{filtered.length ? filtered.map(item=>{const record=trackingById.get(item.id);return <article className="archive-record" key={item.id}><div className="archive-record-main"><strong>{opportunityTitle(item,lang)}</strong><small>{item.id} · {localTerm(lang,item.country)} · {localTerm(lang,item.industry)}</small>{item.addedOn && <time dateTime={item.addedOn}>{tr(lang,"入库","Added")} · {item.addedOn}</time>}<p>{record?.reason || tr(lang,"未记录理由","No reason recorded")}</p><span>{tr(lang,"操作人","By")}：{record?.updatedBy || "—"} · {record?.updatedAt ? new Date(record.updatedAt).toLocaleString(lang==="zh"?"zh-CN":"en-GB") : "—"}</span></div><button disabled={trackingSaving} onClick={()=>void submitTrackingChange("tracked",[item.id])}>{tr(lang,"恢复跟踪","Restore tracking")}</button></article>}) : <div className="dispatch-empty-state">{tr(lang,"暂无归档机会点","No archived opportunities")}</div>}</section> : null}<div className="radar-layout" style={{display:trackingFilter === "archived" && canInternal ? "none" : undefined}}><section className="panel radar-list-panel"><div className="list-labels"><span>{canInternal ? tr(lang,"优先级 / 项目","Priority / project") : tr(lang,"共享 / 项目","Shared / project")}</span><span>{canInternal ? tr(lang,"可服务空间","Addressable") : tr(lang,"项目金额","Project value")}</span><span>{tr(lang,"时间窗口","Window")}</span><span>{canInternal ? tr(lang,"评分","Score") : tr(lang,"范围","Scope")}</span></div>{!filtered.length && <div className="dispatch-empty-state" role="status">{trackingFilter === "dispatched" ? tr(lang,"当前筛选条件下暂无已分发待跟进的机会。","No dispatched opportunities match these filters.") :
             trackingFilter === "eplus" ? tr(lang,"当前筛选条件下没有 ePlus 归档。","No matching ePlus records.") : tr(lang,"当前筛选条件下没有机会点。","No matching opportunities.")}</div>}
           <OpportunityList today={today} tracking={trackingById} onEPlus={openEPlus} items={filtered} activeId={selected.id} selectedIds={bulkIds} lang={lang} canInternal={canInternal} onSelect={item=>{setSelected(item);setDetailOrigin("radar")}} dispatched={dispatched} onToggle={toggleBulk}/></section>{detailOpen&&<DetailPanel tracking={trackingById.get(selected.id)} onEPlus={()=>openEPlus(selected)} key={selected.id} item={{...selected,golden:goldenIds.has(selected.id)}} lang={lang} canInternal={canInternal} onShare={()=>quickPush(selected)} onDispatch={()=>quickDispatch(selected)} onGolden={toggleGolden} onClose={closeDetail} onAnalyze={runOpportunityAIAnalysis}/>}</div></div>}
         {canInternal && view==='updates'&&<UpdatesView lang={lang} scanRuns={sourceScanRuns}/>}

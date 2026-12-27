@@ -42,12 +42,12 @@ test("partner messages, portal and receipts retain platform links but omit MEED 
 
 test("internal weekly snapshots, edits, archive readback and email strip MEED links only", async t => {
   const { actions, sql, mail, load } = await prepare(t);
-  sql.prepare("UPDATE opportunities SET solution_matches=NULL,summary=?").run("Project " + meed + "。保留后文");
+  sql.prepare("UPDATE opportunities SET solution_matches=NULL,summary=?").run("Project " + meed + "。资金状态未核实");
   const { renderReport } = load("./app/report-render");
   for (const language of ["zh","en"]) {
     const draft = await actions.getWeeklyReportSnapshot(...period, "internal", language);
     assert.doesNotMatch(JSON.stringify(draft), /meedprojects\.com/i);
-    assert.match(draft.topOpportunities[0].coreJudgment, /保留后文/);
+    assert.match(draft.topOpportunities[0].coreJudgment, language === "zh" ? /资金状态未核实/ : /Funding status unverified/);
     draft.keyProgress = "MEED https://www.meed.com/story/1 and " + notice;
     draft.nextSteps = "Next premium.MEEDPROJECTS.com/project/12";
     draft.topOpportunities[0].solution = "Network " + meed;

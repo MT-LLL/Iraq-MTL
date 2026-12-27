@@ -6,7 +6,8 @@ import { directoryContact, dispatchContacts, type DispatchContact } from "./disp
 import { readIndustryDirectory } from "./industry-routes";
 import { readSla } from "./follow-up";
 import { withoutMeedLinks } from "./publication";
-import { renderReport } from "./report-render";
+import { localTerm } from "./localization";
+import { displayReport, renderReport } from "./report-render";
 import { internalPartnerDirectory } from "./internal-resources";
 import { receiptOrigin } from "./receipt-url";
 import { inScope, scopeOf, validScope, type AccessScope } from "./access-scope";
@@ -742,7 +743,8 @@ export async function searchWeeklyReportOpportunities(query: string, audience: E
   if (needle.length < 2) return [];
   const { items } = await activeCatalog(db);
   return ranked(items, audience)
-    .filter(item => [item.id, item.title, item.titleEn, item.country, item.city, item.industry, item.stage]
+    .filter(item => [item.id, item.title, item.titleEn, item.country, item.city, item.industry, item.stage,
+      ...[item.country, item.city, item.industry, item.stage].map(value => localTerm(language, value))]
       .some(value => value.toLocaleLowerCase().includes(needle)))
     .slice(0, 12).map(item => withoutMeedLinks(weeklyReportOpportunityView(item, language, audience)));
 }
@@ -767,7 +769,7 @@ export async function getWeeklyReportSnapshotById(id: string): Promise<{ snapsho
   const row = rows[0];
   if (!row) throw new Error("WEEKLY_REPORT_NOT_FOUND");
   const stored = JSON.parse(row.reportData) as WeeklyReportSnapshot;
-  const snapshot = row.audience === "internal" ? withoutMeedLinks(stored) :
+  const snapshot = row.audience === "internal" ? displayReport(stored, row.language as Language) :
     buildReport(await reportData(db, row.weekStart, row.weekEnd), "partner", row.language as Language, stored, true);
   return {
     snapshot,

@@ -1,5 +1,6 @@
 "use client";
 
+import { opportunityTitle } from "./localization";
 import { usePartnerPage } from "./usePartnerPage";
 import { getPartnerReceipts } from "./actions";
 import type { ReceiptFilter, ReceiptQuery } from "./partner-receipts";
@@ -40,7 +41,7 @@ export function PartnerReceipts({ lang, onLedger }: Props) {
       : t("无法读取回执，请重试。","Cannot load receipts. Please retry.")}</p>}
     <div aria-busy={loading}>
       {result?.rows.map(row => {
-        const title = (item: typeof row.projects[number]) => (lang === "zh" ? item.title : item.titleEn) || item.title || item.titleEn;
+        const title = (item: typeof row.projects[number]) => opportunityTitle(item, lang);
         const project = row.projects[0];
         const late = (row.state === "opened" || row.state === "pending") && Date.parse(row.due) < result.refreshedAt;
         return <article key={row.id}>

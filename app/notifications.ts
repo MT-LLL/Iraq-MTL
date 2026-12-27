@@ -3,7 +3,7 @@ import { parseEmailRecipients } from "./email-recipients";
 import { partnerMessage } from "./partner-message";
 import { env } from "cloudflare:workers";
 import { partnerDirectory, type Opportunity } from "./data";
-import { bestContact, opportunityBrief as buildOpportunityBrief } from "./localization";
+import { bestContact, localizedAnalysis, localizedContact, localText, milestoneText, opportunityTitle, untranslated, opportunityBrief as buildOpportunityBrief } from "./localization";
 
 type Audience = "internal" | "partner";
 type Channel = "email" | "sms";
@@ -144,7 +144,7 @@ function buildInternalContent(items: Opportunity[], actorName: string, lang: Lan
   const headline = t("项目跟进清单", "Projects for follow-up");
   const first = items[0];
   const subject = t("[内部经营] ", "[Internal Sales] ") +
-    ((lang === "en" ? first?.titleEn : first?.title) || first?.title || headline).replace(/[\r\n]/g, " ") +
+    (first ? opportunityTitle(first, lang) : headline).replace(/[\r\n]/g, " ") +
     (items.length > 1 ? t(` 等 ${items.length} 个项目`, ` and ${items.length - 1} more`) : "");
   const summary = t(`共 ${items.length} 个项目，其中 ${priority} 个为 P0 或 P1`,
     `${items.length} ${items.length === 1 ? "project" : "projects"} · ${priority} rated P0 or P1`);
@@ -154,21 +154,21 @@ function buildInternalContent(items: Opportunity[], actorName: string, lang: Lan
   const canReply = Boolean(context.pushId && context.feedbackKey);
   const cards = items.map((item, index) => {
     const brief = buildOpportunityBrief(item, lang);
-    const contact = bestContact(item);
-    const title = brief.title || item.title;
+    const rawContact = bestContact(item);
+    const contact = rawContact && localizedContact(rawContact, lang);
+    const title = brief.title;
     const query = new URLSearchParams({ id: item.id, lang });
     if (canReply) query.set("push", context.pushId!);
     const url = site + "/opportunity-detail?" + query.toString();
     const feedbackUrl = url + "#psm-feedback";
-    const saved = item.opportunityAnalysis;
-    const localized = saved?.bilingualAnalysis?.[lang];
-    const analysis = localized?.demandSummary || saved?.demandSummary;
-    const solutions = localized?.recommendedHuaweiSolutions?.length ? localized.recommendedHuaweiSolutions : saved?.recommendedHuaweiSolutions;
+    const saved = localizedAnalysis(item.opportunityAnalysis, lang);
+    const analysis = saved?.demandSummary;
+    const solutions = saved?.recommendedHuaweiSolutions.filter(value => value && value !== untranslated);
     const solutionNames = solutions?.length ? solutions : brief.solutionItems.map(s => s.name);
     const channels = contact ? [contact.name, contact.title, contact.company, contact.email, contact.phone, contact.companyPhone]
       .filter(value => value && value.trim()) : [];
-    const background = item.summary.replace(/^Telegram procurement lead \(machine-translated where applicable\): /,"")
-      .split(" | ").filter(line => !/^(Detail page fetch:|Main project_value )/.test(line)).join("\n");
+    const background = localText(lang, item.summary.replace(/^Telegram procurement lead \(machine-translated where applicable\): /,"")
+      .split(" | ").filter(line => !/^(Detail page fetch:|Main project_value )/.test(line)).join("\n"), untranslated);
     const rows = [
       [t("项目背景", "Project background"), background],
       [t("需求分析", "Needs assessment"), analysis],
@@ -213,8 +213,8 @@ function buildInternalContent(items: Opportunity[], actorName: string, lang: Lan
     const text = [`${index + 1}. ${title} [${item.id}]`, brief.meta, `${item.priority} · ${item.score}/100`,
       `${valueLabel} · ${brief.value}     ${dateLabel} · ${brief.deadline}`,
       ...rows.map(row => row.join("\n")),
-      item.keyProjectMilestones && t("项目里程碑", "Project milestones") + "\n" + item.keyProjectMilestones,
-      item.owner && item.owner !== "Manual Import" && t("负责人", "Owner") + " · " + item.owner,
+      item.keyProjectMilestones && t("项目里程碑", "Project milestones") + "\n" + milestoneText(item.keyProjectMilestones, lang),
+      item.owner && item.owner !== "Manual Import" && t("负责人", "Owner") + " · " + localText(lang, item.owner, item.owner),
       `${detailLabel} · ${url}`, canReply && `${replyLabel} · ${feedbackUrl}`].filter(Boolean).join("\n\n");
     return { html, text };
   });

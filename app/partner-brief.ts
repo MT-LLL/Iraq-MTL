@@ -1,7 +1,7 @@
 import { withoutMeedLinks } from "./publication";
 import type { Opportunity } from "./data";
 import type { PartnerOpportunityView } from "./PartnerPortal";
-import { localText, localTerm, opportunityBrief } from "./localization";
+import { localizedContact, localText, localTerm, opportunityBrief } from "./localization";
 
 // One explicit list of public fields. D1 contacts, internal notes, scores, AI
 // rationale and actions are not cleared for external publication by project approval.
@@ -78,7 +78,8 @@ export function partnerDeliveryBrief(item: Opportunity, lang: "zh" | "en") {
     if (!published && !(office && c.company && /meed/i.test(c.source))) continue;
     const channels = [published && email(c.email?.trim()), published && phone(c.phone?.trim()), office].filter(Boolean);
     if (!channels.length) continue;
-    const parts = [published && c.name, published && c.title, c.role, c.company, ...channels].filter(Boolean);
+    const contact = localizedContact(c, lang);
+    const parts = [published && c.name, published && contact.title, contact.role, c.company, ...channels].filter(Boolean);
     contacts.add([...new Set(parts)].join(" · "));
   }
   const background = new Set([
@@ -95,7 +96,7 @@ export function partnerDeliveryBrief(item: Opportunity, lang: "zh" | "en") {
   const industry = localTerm(lang, item.industry);
   const context = zh ? `该项目位于${location}，所属行业为${industry}，目前处于${stage}阶段。`
     : `This project is in the ${industry.toLowerCase()} sector in ${location}. Its current stage is ${stage}.`;
-  const description = withoutMeedLinks([...background].join("\n\n"))
+  const description = withoutMeedLinks([...background].map(value => localText(lang, value, "English description unavailable.")).join("\n\n"))
     .replace(/[\w.+-]+@(?:[\w.-]+\.)?huawei\.com\b/gi, "").trim();
   return withoutMeedLinks({
     ...brief, background: context + "\n\n" + (description || (zh ? "暂未提供更详细的项目背景，欢迎联系我们了解具体范围。"

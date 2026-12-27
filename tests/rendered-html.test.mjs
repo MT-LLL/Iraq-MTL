@@ -160,9 +160,10 @@ test("supports audited email delivery without a separate navigation tab", async 
   assert.match(consoleSource, /选择全量机会点/);
   assert.match(consoleSource, /Select all opportunities/);
   assert.match(consoleSource, /All opportunities are selected by default/);
-  assert.match(consoleSource, /localText\(lang, action\.horizon, "Timing to be confirmed"\)/);
-  assert.match(consoleSource, /localText\(lang, action\.text, "Action to be verified"\)/);
-  assert.match(consoleSource, /localText\(lang, action\.owner, "owner to be assigned"\)/);
+  assert.match(consoleSource, /opportunityDetails\(original, lang\)/);
+  assert.match(localization, /localText\(lang, action\.horizon, "Timing to be confirmed"\)/);
+  assert.match(localization, /localText\(lang, action\.text, "Action to be verified"\)/);
+  assert.match(localization, /localText\(lang, action\.owner, action\.owner\)/);
   assert.match(consoleSource, /selectAllOpportunities/);
   assert.match(consoleSource, /rankedItems\.map/);
   assert.match(consoleSource, /recordPush\(\{ audience, channel: "email", recipient, opportunityIds: items\.map\(item => item\.id\), partners, lang: language \}\)/);
@@ -730,7 +731,7 @@ test("exports opportunities with the internal response import template", async (
   assert.match(consoleSource, /readOnly/);
   assert.match(consoleSource, /defaultSelected:false/);
   assert.match(consoleSource, /column\.value\(item,lang\)/);
-  assert.match(consoleSource, /value:\(item,lang\)=>lang==="zh"\?item\.title:item\.titleEn/);
+  assert.match(consoleSource, /value:\(item,lang\)=>opportunityTitle\(item,lang\)/);
   assert.match(templateSource, /Government & Public Services/);
   assert.match(templateSource, /Oil & Gas/);
   assert.match(templateSource, /Huawei Cloud/);

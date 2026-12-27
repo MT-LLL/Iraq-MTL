@@ -1,5 +1,6 @@
 "use client";
 
+import { opportunityTitle, localTerm, localText } from "./localization";
 import { RadarDateFilter } from "./RadarDateFilter";
 import { addedRange, allDates, baghdadDate, matchesAddedDate } from "./radar-date";
 
@@ -238,13 +239,13 @@ export function FollowUpPanel({
                 <article key={item.id}>
                   <div>
                     <button className="fu-title" onClick={() => open(item)}>
-                      {zh ? item.title : item.titleEn}
+                      {opportunityTitle(item, lang)}
                     </button>
                     <p>
                       {[
                         item.priority,
                         names[row.source],
-                        row.days !== null ? item.deadline : null,
+                        row.days !== null ? localText(lang, item.deadline) : null,
                         isStage ? item.id : task?.assigneeName,
                         row.late.length ? (zh ? row.late.length + " 项超时" : row.late.length + " overdue") : null,
                       ]
@@ -377,7 +378,7 @@ function ProjectHistory({ project, zh }: { project: PsmProjectRow; zh: boolean }
               )}
               {task.requestNote && (
                 <p>
-                  {zh ? "分发要求" : "Request"} · {task.requestNote}
+                  {zh ? "分发要求" : "Request"} · {localText(zh ? "zh" : "en", task.requestNote, task.requestNote)}
                 </p>
               )}
               {task !== project.primary && task.respondedAt && (
@@ -440,7 +441,7 @@ function Task({
       <div>
         <a className="psm-project-link" href={detailLink(id, zh, push)} target="_blank" rel="noreferrer">
           <strong>
-            {task.opportunityTitles[0] || id} <OpenDetailIcon />
+            {opportunityTitle({ id, title: task.opportunityTitles[0] }, zh ? "zh" : "en")} <OpenDetailIcon />
           </strong>
           <small>
             {id} · {push ? (zh ? "查看详情并反馈" : "Details and feedback") : zh ? "查看详情" : "View details"}
@@ -448,16 +449,16 @@ function Task({
         </a>
         {!project && (
           <>
-            {!!task.industryTags.length && <p>{task.industryTags.join(" / ")}</p>}
+            {!!task.industryTags.length && <p>{task.industryTags.map(tag => localTerm(zh ? "zh" : "en", tag)).join(" / ")}</p>}
             <p>
-              {task.assigneeName} · {task.assigneeRole} · {taskTime(Date.parse(task.requestedAt), zh)}
+              {task.assigneeName} · {localText(zh ? "zh" : "en", task.assigneeRole, task.assigneeRole)} · {taskTime(Date.parse(task.requestedAt), zh)}
             </p>
             {task.contact && (
               <p>{[task.contact.company, task.contact.email, task.contact.phone].filter(Boolean).join(" · ")}</p>
             )}
           </>
         )}
-        {task.requestNote && (actionable || !project) && <p>{task.requestNote}</p>}
+        {task.requestNote && (actionable || !project) && <p>{localText(zh ? "zh" : "en", task.requestNote, task.requestNote)}</p>}
         {task.responseNote && (
           <p>
             <b>{zh ? "反馈" : "Response"}</b> · {task.responseNote}

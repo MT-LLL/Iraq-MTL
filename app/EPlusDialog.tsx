@@ -1,5 +1,6 @@
 "use client";
 
+import { opportunityTitle } from "./localization";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { saveEPlusConversion, type OpportunityTrackingView } from "./actions";
 import { ePlusOutcomes, outcomeLabels, validateEPlus, type EPlusRecord } from "./eplus";
@@ -79,7 +80,7 @@ export function EPlusDialog({ item, existing, remaining = 1, lang, onClose, onSa
           <button type="button" aria-label={t("关闭", "Close")} disabled={saving} onClick={onClose}>×</button>
         </div>
         <div className="eplus-project">
-          <strong>{lang === "zh" ? item.title : item.titleEn || item.title}</strong>
+          <strong>{opportunityTitle(item, lang)}</strong>
           <small>{item.id}</small>
           {remaining > 1 && <small>{t(`含当前项目还需填写 ${remaining} 个，逐项保存。取消将保留已保存的项目。`,
             `${remaining} projects remaining, including this one. Cancel keeps saved records.`)}</small>}

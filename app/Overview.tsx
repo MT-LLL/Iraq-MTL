@@ -1,5 +1,6 @@
 "use client";
 
+import { opportunityTitle } from "./localization";
 import { useEffect, useMemo, useState } from "react";
 import { getOverviewActivity, type LeadDistributionView, type OpportunityTrackingView } from "./actions";
 import type { IndustryDispatchOwner, Opportunity } from "./data";
@@ -77,7 +78,7 @@ function Projects({ projects, t, open, feedback = false }: ListProps & { project
     {projects.slice(0, limit).map(({ item, stage, partners }) => <article key={item.id}>
       <button onClick={() => open(item)}>
         <small>{item.id}{stage && " · " + stageLabels(t)[stage]}</small>
-        <strong>{t(item.title, item.titleEn || item.title)} ↗</strong>
+        <strong>{t(item.title, opportunityTitle(item, "en"))} ↗</strong>
       </button>
       {feedback && <div>
         {!partners.length && <small>{t("尚无伙伴推送记录", "No partner outreach recorded")}</small>}

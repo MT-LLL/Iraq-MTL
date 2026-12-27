@@ -4,6 +4,7 @@ import { and, eq, gte, lt } from "drizzle-orm";
 import { leadProjectItems, pushJobs } from "../db/schema";
 import { activeCatalog, parseJson, type Database } from "./catalog";
 import type { Opportunity } from "./data";
+import { localizedAnalysis, localizedContact, localTerm, localText, opportunityTitle, untranslated } from "./localization";
 import { partnerBrief } from "./partner-brief";
 import { dispatchSummary } from "./follow-up";
 
@@ -178,32 +179,38 @@ export function weeklyReportOpportunityView(
   language: "zh" | "en",
   audience: "internal" | "partner" = "internal",
 ) {
+  const metadata = {
+    id: item.id,
+    title: opportunityTitle(item, language),
+    country: localTerm(language, item.country),
+    industry: localTerm(language, item.industry),
+    stage: localTerm(language, item.stage),
+  };
+  const separator = language === "en" ? ", " : "、";
   if (audience === "partner") {
     const brief = partnerBrief(item, language);
     return {
-      id: item.id,
+      ...metadata,
       title: brief.title,
-      country: item.country,
-      industry: item.industry,
-      stage: item.stage,
       summary: brief.background,
       deadline: brief.deadline,
       value: brief.value,
       owner: "",
-      solution: brief.solutions.map((solution) => solution.name).join("、"),
+      solution: brief.solutions.map((solution) => solution.name).join(separator),
       coreJudgment: brief.insight,
     };
   }
-  const analysis = item.opportunityAnalysis;
-  const bilingual = analysis?.bilingualAnalysis?.[language];
-  const recommended = bilingual?.recommendedHuaweiSolutions?.length
-    ? bilingual.recommendedHuaweiSolutions
-    : analysis?.recommendedHuaweiSolutions || [];
-  const solution = recommended.length
-    ? recommended.join("、")
-    : item.solutions.map((value) => value.name).join("、");
-  const coreJudgment = bilingual?.demandSummary || analysis?.demandSummary || item.summary || "";
+  const analysis = localizedAnalysis(item.opportunityAnalysis, language);
+  const recommended = analysis?.recommendedHuaweiSolutions.filter(value => value && value !== untranslated);
+  const solution = recommended?.length
+    ? recommended.join(separator)
+    : item.solutions.map(value => localText(language, value.name, untranslated)).join(separator);
+  const summary = localText(language, item.summary || "", untranslated);
+  const coreJudgment = analysis?.demandSummary && analysis.demandSummary !== untranslated
+    ? analysis.demandSummary
+    : summary;
   const contactSummary = (item.contacts || [])
+    .map(contact => localizedContact(contact, language))
     .map((contact) =>
       [
         contact.name || "",
@@ -217,22 +224,18 @@ export function weeklyReportOpportunityView(
         .join(" · "),
     )
     .filter(Boolean)
-    .join("；");
+    .join(language === "en" ? "; " : "；");
   return {
-    id: item.id,
-    title: language === "en" ? item.titleEn || item.title : item.title,
-    country: item.country,
-    industry: item.industry,
-    stage: item.stage,
-    summary: item.summary || "",
+    ...metadata,
+    summary,
     solution,
     coreJudgment,
     owner: "",
     priority: item.priority,
     score: item.score,
     contactSummary,
-    value: item.value,
-    addressable: item.addressable,
-    deadline: item.deadline,
+    value: localText(language, item.value),
+    addressable: localText(language, item.addressable),
+    deadline: localText(language, item.deadline),
   };
 }

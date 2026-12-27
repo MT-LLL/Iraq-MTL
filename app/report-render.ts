@@ -1,3 +1,4 @@
+import { hasCjk, localTerm, localText, opportunityTitle, untranslated } from "./localization";
 import { withoutMeedLinks } from "./publication";
 import type { Edition, Language, WeeklyReportSnapshot } from "./reports";
 
@@ -33,8 +34,51 @@ export function reportMetrics(snapshot: WeeklyReportSnapshot, audience: Edition,
   return metrics;
 }
 
-export function renderReport(input: WeeklyReportSnapshot, audience: Edition, language: Language) {
+// Advisory only. Do not translate or discard a report author's own notes.
+export function englishReviewFields(report: WeeklyReportSnapshot) {
+  const fields: string[] = [];
+  function check(label: string, value?: string) {
+    if (value && (hasCjk(value) || value.includes(untranslated))) fields.push(label);
+  }
+  check("Key progress", report.keyProgress);
+  report.topOpportunities.forEach((row, i) => {
+    if (!row.id) return;
+    check(`Project ${i + 1} solution`, row.solution);
+    check(`Project ${i + 1} core judgment`, row.coreJudgment);
+  });
+  check("Next steps", report.nextSteps);
+  check("Key risks", report.keyRisksHelp);
+  return fields;
+}
+
+// Old English snapshots may contain raw catalogue fields. Keep the archive and
+// free-form edits intact, and render only the fields that were already published.
+export function displayReport(input: WeeklyReportSnapshot, language: Language): WeeklyReportSnapshot {
   const snapshot = withoutMeedLinks(input);
+  if (language !== "en") return snapshot;
+  return {
+    ...snapshot,
+    topOpportunities: snapshot.topOpportunities.map(row => ({
+      ...row,
+      title: opportunityTitle(row, language),
+      country: localTerm(language, row.country),
+      industry: localTerm(language, row.industry),
+      stage: localTerm(language, row.stage),
+      summary: localText(language, row.summary, untranslated),
+      deadline: row.deadline && localText(language, row.deadline),
+      value: row.value && localText(language, row.value),
+      addressable: row.addressable && localText(language, row.addressable),
+      contactSummary: row.contactSummary?.split("；").map(entry =>
+        entry.split(" · ").map(value => localText(language, value, value)).join(" · ")
+      ).join("; "),
+      solution: localText(language, row.solution, row.solution),
+      coreJudgment: localText(language, row.coreJudgment, row.coreJudgment),
+    })),
+  };
+}
+
+export function renderReport(input: WeeklyReportSnapshot, audience: Edition, language: Language) {
+  const snapshot = displayReport(input, language);
   const zh = language === "zh";
   const metrics = reportMetrics(snapshot, audience, language);
   const safe = (value: string) =>

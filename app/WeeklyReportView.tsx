@@ -11,7 +11,7 @@ import {
 } from "./actions";
 type Props = { lang: "zh" | "en"; emailReady: boolean; onToast: (s: string) => void };
 import { LanguageSwitch } from "./LanguageSwitch";
-import { reportMetrics, renderReport } from "./report-render";
+import { englishReviewFields, reportMetrics, renderReport } from "./report-render";
 import { previousBaghdadWeek } from "./report-period";
 type Project = WeeklyReportSnapshot["topOpportunities"][number];
 export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
@@ -40,6 +40,7 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
     [searchingSlot, setSearchingSlot] = useState<number | null>(null);
   const t = (zh: string, en: string) => (language === "zh" ? zh : en);
   const metrics = snapshot ? reportMetrics(snapshot, audience, language) : [];
+  const review = snapshot && language === "en" && audience === "internal" ? englishReviewFields(snapshot) : [];
   const request = useRef(0);
   const searches = useRef<Record<number, number>>({});
   const drafts = useRef<Partial<Record<"en" | "zh", WeeklyReportSnapshot>>>({});
@@ -452,16 +453,16 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
                         <b>{x.title}</b>
                         {audience === "internal" && (
                           <span className="weekly-report-owner-line">
-                            {t("责任人", "Owner")}：{x.owner || t("待指定", "Unassigned")}
+                            {t("责任人：", "Owner: ")}{x.owner || t("待指定", "Unassigned")}
                           </span>
                         )}
                         <div className="weekly-report-key-meta">
                           <span>
-                            {t("截止日期", "Deadline")}：{x.deadline || t("待公布", "TBD")}
+                            {t("截止日期：", "Deadline: ")}{x.deadline || t("待公布", "TBD")}
                           </span>
                           {audience === "internal" && x.score !== undefined && (
                             <span>
-                              {t("评分", "Score")}：{x.score}/100
+                              {t("评分：", "Score: ")}{x.score}/100
                             </span>
                           )}
                         </div>
@@ -602,6 +603,13 @@ export function WeeklyReportView({ lang, emailReady, onToast }: Props) {
               "Select the period and edition to generate a data-backed report.",
             )}
           </p>
+        </div>
+      )}
+      {review.length > 0 && (
+        <div role="status" className="weekly-report-review">
+          <strong>Check the English wording before sharing</strong>
+          <p>These fields contain Chinese text or lack a translation.</p>
+          <ul>{review.map(label => <li key={label}>{label}</li>)}</ul>
         </div>
       )}
       <div className="weekly-report-actions">
