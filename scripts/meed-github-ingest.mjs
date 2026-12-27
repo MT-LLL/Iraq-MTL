@@ -1,12 +1,17 @@
 import { verifyOverview } from "./meed-project-news.mjs";
 import { submitIngest } from "./submit-ingest.mjs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { strFromU8, unzipSync } from "fflate";
 
 // Branch validation must never post a success or failure to the production API.
-const verifyNewsOnly = process.argv.includes("--verify-news") ||
+// Read the optional check target directly from the dispatch event so it is
+// never interpolated into a command or printed in the workflow environment.
+const verificationId = process.env.GITHUB_EVENT_NAME === "workflow_dispatch" && process.env.GITHUB_EVENT_PATH
+  ? JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, "utf8")).inputs?.verify_news_project
+  : undefined;
+const verifyNewsOnly = Boolean(verificationId) || process.argv.includes("--verify-news") ||
   (process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_REF !== "refs/heads/main");
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const artifactDir = process.env.MEED_ARTIFACT_DIR || join(rootDir, "artifacts", "meed");
@@ -733,10 +738,10 @@ async function loginAndDownload(targetUrl = projectSearchUrl, artifactPrefix = "
 async function verifyNews() {
   const {filePath, browser} = await loginAndDownload();
   try {
-    const buffer = await (await import("node:fs/promises")).readFile(filePath);
+    const buffer = await readFile(filePath);
     const {records, news} = readProjectExport(buffer);
     console.log("MEED read-only news check", JSON.stringify(news));
-    await verifyOverview(browser, records);
+    await verifyOverview(browser, records, verificationId);
   } finally {
     await browser.close();
   }
@@ -747,7 +752,7 @@ async function main() {
   let ingestPostAttempted = false;
   try {
     const { filePath, browser } = await loginAndDownload(projectSearchUrl, "meed-projects");
-    const buffer = await (await import("node:fs/promises")).readFile(filePath);
+    const buffer = await readFile(filePath);
     const { records, news } = readProjectExport(buffer);
     console.log("MEED news coverage:", JSON.stringify(news));
     if (news.missingBoth === records.length) console.warn("::warning::No project news found in this export. Existing news will be retained.");
@@ -767,7 +772,7 @@ async function main() {
       try {
         const contactExport = await loginAndDownload(contactSearchUrl, "meed-projects-with-roles");
         contactBrowser = contactExport.browser;
-        const contactBuffer = await (await import("node:fs/promises")).readFile(contactExport.filePath);
+        const contactBuffer = await readFile(contactExport.filePath);
         const contactEntries = objectRows(parseWorkbook(contactBuffer, { contactsOnly: true }), { contactsOnly: true });
         const merged = mergeContactExport(records, contactEntries);
         contactStats = { enabled: true, sourceRows: contactEntries.length, matchedRows: merged.matchedRows, contactRowsAdded: merged.contactRows };

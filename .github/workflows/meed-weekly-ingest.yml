@@ -2,6 +2,11 @@ name: MEED Daily Ingest
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_news_project:
+        description: "Optional New ProjectId for a read-only news check. No database writes or artifact upload."
+        type: string
+        required: false
   schedule:
     # Daily at 08:30 Baghdad (05:30 UTC).
     - cron: "30 5 * * *"
@@ -52,7 +57,7 @@ jobs:
         run: node scripts/meed-github-ingest.mjs
 
       - name: Upload MEED ingest artifacts
-        if: always()
+        if: always() && github.ref == 'refs/heads/main' && !inputs.verify_news_project
         uses: actions/upload-artifact@v4
         with:
           name: meed-ingest-artifacts
