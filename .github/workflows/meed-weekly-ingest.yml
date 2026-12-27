@@ -56,8 +56,9 @@ jobs:
           MEED_PROMOTE_LIMIT: "120"
         run: node scripts/meed-github-ingest.mjs
 
+      # A public Actions artifact would expose licensed spreadsheets and contacts.
       - name: Upload MEED ingest artifacts
-        if: always() && github.ref == 'refs/heads/main' && !inputs.verify_news_project
+        if: always() && github.event.repository.private == true && github.ref == 'refs/heads/main' && !inputs.verify_news_project
         uses: actions/upload-artifact@v4
         with:
           name: meed-ingest-artifacts
