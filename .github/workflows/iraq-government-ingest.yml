@@ -3,8 +3,8 @@ name: Iraq Government Official Sites Ingest
 on:
   workflow_dispatch:
   schedule:
-    # Daily at 04:50 UTC / 07:50 Baghdad.
-    - cron: "50 4 * * *"
+    # Daily at 08:30 Baghdad (05:30 UTC).
+    - cron: "30 5 * * *"
 
 concurrency:
   group: iraq-government-official-ingest
