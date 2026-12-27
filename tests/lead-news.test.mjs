@@ -3,7 +3,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { strToU8, zipSync } from "fflate";
-import { newsRefresh, readProjectExport } from "../scripts/meed-github-ingest.mjs";
+import { collectOverviewNews, overviewUrl, readOverview } from "../scripts/meed-project-news.mjs";
+import { applyOverviewNews, newsRefresh, readProjectExport } from "../scripts/meed-github-ingest.mjs";
 import { fixture } from "./local-runtime.mjs";
 
 // Minimal worksheet fragments exercise the collector's XML parser, including
@@ -107,7 +108,10 @@ test("a news worksheet cannot replace the project table or attach news by title 
   assert.equal(records[0].newsAndUpdates, "Headline — Detailed body");
   assert.equal(records[1].newsAndUpdates, "");
   records[1].latestNews = "No reliable project ID";
-  assert.deepEqual(newsRefresh(records, []).map((row) => row.meedId), ["100"]);
+  assert.deepEqual(
+    newsRefresh(records, []).map((row) => row.meedId),
+    ["100"],
+  );
 });
 
 const lead = { meedId: "10", country: "Iraq", title: "Project", stage: "Design", updatedOn: "2026-12-03" };
@@ -205,24 +209,133 @@ test("personal news reads recheck identity, country, sector and assignment on ev
   assert.equal(await actions.getLeadNews(id), null);
 });
 
-test("the radar and standalone detail show actual source news, escape markup and label any fallback", async (t) => {
+test("the two radar tabs keep source fields separate and the full detail combines them safely", async (t) => {
   const { load, send } = setup(t);
   const { LeadNewsPanel } = load("./app/LeadNewsPanel");
   const render = (initial, view = "updates", lang = "en") =>
     renderToStaticMarkup(createElement(LeadNewsPanel, { id, initial, view, lang }));
-  assert.match(render({ latestNews: "Source bulletin" }), /Source bulletin/);
-  assert.match(render({ newsAndUpdates: "Earlier report" }, "latest"), /no separate latest report/);
-  assert.match(render({ newsAndUpdates: "Earlier report" }, "latest"), /Earlier report/);
+  assert.doesNotMatch(render({ latestNews: "Source bulletin" }), /Source bulletin/);
+  assert.match(render({ latestNews: "Source bulletin" }, "latest"), /Source bulletin/);
+  assert.match(render({ newsAndUpdates: "Earlier report" }, "latest"), /No separate latest report/);
+  assert.doesNotMatch(render({ newsAndUpdates: "Earlier report" }, "latest"), /Earlier report/);
   assert.match(render({ latestNews: "-" }), /No news or updates/);
-  assert.match(render({}, "latest", "zh"), /暂无|暂未提供/);
+  assert.match(render({}, "latest", "zh"), /暂无|暂未同步/);
   const both = { latestNews: "Fresh report", newsAndUpdates: "Fresh report\n\nOlder text <script>" };
   const html = render(both);
   assert.equal(html.match(/Fresh report/g).length, 1);
   assert.match(html, /Older text &lt;script&gt;/);
   assert.doesNotMatch(render(both, "latest"), /Older text/);
   await send([{ ...lead, ...both }]);
+  assert.deepEqual(await load("./app/actions").getLeadNews(id), both);
   const Page = load("./app/opportunity-detail/page").default;
   const detail = renderToStaticMarkup(await Page({ searchParams: { id, lang: "en" } }));
   assert.match(detail, /Fresh report/);
   assert.match(detail, /Older text/);
+});
+
+test("an overview supplies the timeline and articles for both new and previously promoted leads", async (t) => {
+  const { actions, send } = setup(t);
+  const { records } = readProjectExport(
+    zipSync({
+      "xl/worksheets/sheet1.xml": worksheet(
+        ["Old ProjectId", "New ProjectId", "Project", "Country", "LatestNews"],
+        ["10", "100", "Project", "Iraq", "Award announced"],
+        ["11", "101", "Project B", "Iraq", "Draft published"],
+      ),
+    }),
+  );
+  await send([records[0]]);
+  const details = records.map(({ country, meedId, newProjectId }) => ({ country, meedId, newProjectId }));
+  const original = structuredClone(records);
+  const report = "27 Dec 2026 · Market news — Full article. More information.";
+  const timeline = "26 Dec 2026 · Award announced\n\n01 Dec 2026 · Decision expected";
+  const stats = await collectOverviewNews(details, async (id) => {
+    assert.equal(overviewUrl(id), `https://premium.meedprojects.com/Projects/Overview/${id}`);
+    return id === "100"
+      ? { latestNews: report, newsAndUpdates: timeline }
+      : { latestNews: "", newsAndUpdates: "26 Dec 2026 · Draft published" };
+  });
+  assert.equal(stats.checked, 2);
+  assert.equal(stats.withUpdates, 2);
+  assert.equal(stats.withLatest, 1);
+  assert.deepEqual(records, original);
+  const promoted = [records[1]];
+  applyOverviewNews(records, details);
+  const refresh = newsRefresh(records, promoted);
+  const receipt = await send(promoted, refresh);
+  assert.equal(receipt.inserted, 1);
+  assert.equal(receipt.updated, 1);
+  assert.equal(receipt.readbackVerified, true);
+  assert.deepEqual(await actions.getLeadNews(id), { latestNews: report, newsAndUpdates: timeline });
+  assert.deepEqual(await actions.getLeadNews("MEED-IQ-11"), {
+    latestNews: "",
+    newsAndUpdates: "26 Dec 2026 · Draft published",
+  });
+  assert.equal((await send(promoted, refresh)).updated, 0);
+
+  // A failed fetch cannot replace the article with a spreadsheet summary.
+  const fallback = structuredClone(original);
+  applyOverviewNews(fallback, [{ country: "Iraq", meedId: "10", newProjectId: "100" }]);
+  assert.equal((await send([fallback[0]])).updated, 0);
+  assert.deepEqual(await actions.getLeadNews(id), { latestNews: report, newsAndUpdates: timeline });
+});
+
+test("overview refresh ignores ambiguous identifiers and stops on access limits or time budget", async () => {
+  for (const id of [undefined, "", 0, "..", "02/../30", "https://example.invalid", "0?query=1"]) {
+    assert.equal(overviewUrl(id), null);
+  }
+  const leads = ["1", "2", "2", "", "3", "4"].map((newProjectId, i) => ({
+    meedId: String(i),
+    newProjectId,
+    country: "Iraq",
+  }));
+  const seen = [];
+  const stats = await collectOverviewNews(
+    leads,
+    async (id) => {
+      seen.push(id);
+      if (id === "1") throw new Error("Connection failed");
+      return { error: "rate-limit" };
+    },
+    { concurrency: 1 },
+  );
+  assert.deepEqual(seen, ["1", "3"]);
+  assert.equal(stats.skipped, 3);
+  assert.equal(stats.failed, 2);
+  assert.equal(stats.remaining, 1);
+  assert.equal(stats.stop, "rate-limit");
+  const expired = await collectOverviewNews(leads, async () => assert.fail(), { budgetMs: 0 });
+  assert.equal(expired.stop, "time-budget");
+  assert.equal(expired.remaining, 3);
+});
+
+test("overview reads reject sign-in walls and wrong projects before inspecting the DOM", async () => {
+  const response = (status) => ({ status: () => status, ok: () => status === 200 });
+  for (const [status, url, error] of [
+    [429, overviewUrl(80), "rate-limit"],
+    [200, "https://premium.meedprojects.com/Login", "session"],
+    [200, overviewUrl(81), "unmatched"],
+    [200, "https://example.invalid/Projects/Overview/80", "unmatched"],
+  ]) {
+    const page = { goto: async () => response(status), url: () => url };
+    assert.deepEqual(await readOverview(page, "80"), { error });
+  }
+  const page = {
+    async goto(url) {
+      assert.equal(url, overviewUrl(80) + "#MAP");
+      return response(200);
+    },
+    url: () => overviewUrl(80),
+    waitForFunction: async () => {},
+    waitForLoadState: async () => {},
+    evaluate: async () => ({
+      hasLatest: true,
+      hasUpdates: true,
+      latestNews: ["A", "B"],
+      newsAndUpdates: ["X", "Y"],
+    }),
+  };
+  const news = await readOverview(page, "80");
+  assert.equal(news.newsAndUpdates, "X\n\nY");
+  assert.equal(news.latestNews, "A\n\nB");
 });

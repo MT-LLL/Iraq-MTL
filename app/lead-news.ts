@@ -16,17 +16,43 @@ export function newsItems(...values: unknown[]) {
   return [...unique.values()];
 }
 
-export function mergeLeadNews(previous: LeadNews, incoming: LeadNews) {
+export function mergeLeadNews(
+  previous: LeadNews,
+  incoming: LeadNews & { newsOrigin?: "overview" | "spreadsheet" },
+) {
   const latest = newsItems(incoming.latestNews);
-  if (!latest.length && !newsItems(incoming.newsAndUpdates).length) {
+  const updates = newsItems(incoming.newsAndUpdates);
+  if (!latest.length && !updates.length) {
     return { latestNews: previous.latestNews ?? "", newsAndUpdates: previous.newsAndUpdates ?? "" };
   }
+  if (incoming.newsOrigin === "overview" || incoming.newsOrigin === "spreadsheet") {
+    // A confirmed timeline replaces the old synthetic list. On an unavailable
+    // overview retain the last good list and only add a genuinely new summary.
+    const contains = (rows: string[], summary: string) =>
+      rows.some((row) => row === summary || row.endsWith(" · " + summary));
+    const prior = newsItems(previous.newsAndUpdates);
+    const timeline =
+      incoming.newsOrigin === "overview" && updates.length
+        ? updates
+        : [...updates.filter((item) => !contains(prior, item)), ...prior];
+    // Before the two sections were collected separately a single spreadsheet
+    // summary was stored as news. Retire it only when it matches an update.
+    const reports = latest.length
+      ? latest
+      : newsItems(previous.latestNews).filter((item) => !contains(timeline, item));
+    return {
+      latestNews: reports.join("\n\n").slice(0, 12000),
+      newsAndUpdates: timeline.join("\n\n").slice(0, 12000),
+    };
+  }
+  // Older standalone collectors only have snapshots of the latest report.
   const latestNews = (latest.length ? latest : newsItems(previous.latestNews)).join("\n\n").slice(0, 12000);
+  // A genuine item from News and Updates belongs in that section even
+  // if Latest News happens to have identical text. Only an actual change
+  // to Latest News generates a historical entry.
   const current = new Set(newsItems(latestNews).map((item) => item.toLowerCase()));
-  // Actual prior LatestNews observations form the history for exports that
-  // have no separate NewsAndUpdates column. Never infer news from milestones.
-  const newsAndUpdates = newsItems(incoming.newsAndUpdates, previous.latestNews, previous.newsAndUpdates)
-    .filter((line) => !current.has(line.toLowerCase()))
+  const retired = newsItems(previous.latestNews).filter((item) => !current.has(item.toLowerCase()));
+  const newsAndUpdates = newsItems(incoming.newsAndUpdates, ...retired, previous.newsAndUpdates)
     .join("\n\n")
     .slice(0, 12000);
   return { latestNews, newsAndUpdates };
