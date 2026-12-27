@@ -1,9 +1,13 @@
+import { verifyOverview } from "./meed-project-news.mjs";
 import { submitIngest } from "./submit-ingest.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { strFromU8, unzipSync } from "fflate";
 
+// Branch validation must never post a success or failure to the production API.
+const verifyNewsOnly = process.argv.includes("--verify-news") ||
+  (process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_REF !== "refs/heads/main");
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const artifactDir = process.env.MEED_ARTIFACT_DIR || join(rootDir, "artifacts", "meed");
 const projectSearchUrl = process.env.MEED_PROJECT_SEARCH_URL || "https://premium.meedprojects.com/Projects?recordType=Projects&Location=4000042-4000043-4000045&sector=1100001-1100002-1100003-1100004-1100005-1100006-1100007-1100008&ProjectStage=77003&ProjectFields=MEEDTitle-ProfileType-MEEDCountry,MEEDCountryRegion,mEEDCityTown-Industry,Sector,SubSector-MeedContractValue,ProjectValue,NetValue,CashSpent-MEEDStage-LastUpdatedOnString-MainContractAward-MainContractCompletion-Scope-ProjectDescription-ProjectOverview-ProjectSummary-Description-ProjectDetails-ProjectScope-ScopeOfWork-ProjectObjectives-ProjectBackground-KeyProjectMilestones-NewsAndUpdates-LatestNews&pageNumber=1&pageSize=100";
@@ -396,6 +400,7 @@ function toRecords(entries) {
 
     return {
       meedId,
+      newProjectId,
       parentMeedId,
       sourceProjectIds: [...new Set([sourceId, oldProjectId, newProjectId].filter(Boolean))],
       title,
@@ -629,7 +634,7 @@ async function visibleText(page, patterns) {
 
 async function loginAndDownload(targetUrl = projectSearchUrl, artifactPrefix = "meed-projects") {
   const { chromium } = await import("playwright");
-  await mkdir(artifactDir, { recursive: true });
+  if (!verifyNewsOnly) await mkdir(artifactDir, { recursive: true });
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ acceptDownloads: true });
   try {
@@ -712,14 +717,27 @@ async function loginAndDownload(targetUrl = projectSearchUrl, artifactPrefix = "
       page.waitForEvent("download", { timeout: 90000 }),
       downloadLocator.click(),
     ]);
+    if (verifyNewsOnly) return {filePath: await download.path(), browser};
     const suggested = download.suggestedFilename() || `${artifactPrefix}-${new Date().toISOString().slice(0, 10)}.xlsx`;
     const filePath = join(artifactDir, suggested);
     await download.saveAs(filePath);
     return { filePath, browser };
   } catch (error) {
-    await page.screenshot({ path: join(artifactDir, "meed-failure.png"), fullPage: true }).catch(() => undefined);
+    if (!verifyNewsOnly) await page.screenshot({ path: join(artifactDir, "meed-failure.png"), fullPage: true }).catch(() => undefined);
     await browser.close();
     throw error;
+  }
+}
+
+async function verifyNews() {
+  const {filePath, browser} = await loginAndDownload();
+  try {
+    const buffer = await (await import("node:fs/promises")).readFile(filePath);
+    const {records, news} = readProjectExport(buffer);
+    console.log("MEED read-only news check", JSON.stringify(news));
+    await verifyOverview(browser, selectPromoted(records));
+  } finally {
+    await browser.close();
   }
 }
 
@@ -813,12 +831,20 @@ async function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const required = ["MEED_USERNAME", "MEED_PASSWORD", "MEED_INGEST_TOKEN"];
+  const required = ["MEED_USERNAME", "MEED_PASSWORD"];
+  if (!verifyNewsOnly) required.push("MEED_INGEST_TOKEN");
   const missing = required.filter((key) => !process.env[key]);
-  if (!ingestEndpoint || ingestEndpoint === "/api/meed-ingest") missing.push("MEED_INGEST_ENDPOINT or MSSD_SITE_URL");
+  if (!verifyNewsOnly && (!ingestEndpoint || ingestEndpoint === "/api/meed-ingest")) missing.push("MEED_INGEST_ENDPOINT or MSSD_SITE_URL");
   if (missing.length) {
     console.error(`Missing required environment variables: ${missing.join(", ")}`);
     process.exit(2);
   }
-  await main();
+  if (verifyNewsOnly) {
+    await verifyNews().catch(() => {
+      console.error("MEED read-only news verification failed. No records submitted.");
+      process.exitCode = 1;
+    });
+  } else {
+    await main();
+  }
 }
