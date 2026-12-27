@@ -3,6 +3,7 @@
 @import "./psm.css";
 @import "./accounts.css";
 @import "./psm-directory.css";
+@import "./lead-news.css";
 
 :root {
   --ink: #102a3b;

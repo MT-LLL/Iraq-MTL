@@ -1,6 +1,6 @@
 import { submitIngest } from "./submit-ingest.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { strFromU8, unzipSync } from "fflate";
 
@@ -10,14 +10,6 @@ const projectSearchUrl = process.env.MEED_PROJECT_SEARCH_URL || "https://premium
 const defaultContactSearchUrl = "https://premium.meedprojects.com/Projects?recordType=Projects&Location=4000042-4000043-4000045&ProjectStage=77003&ProjectFields=MEEDTitle-ProfileType-MEEDCountry,MEEDCountryRegion,mEEDCityTown-Industry,Sector,SubSector-MeedContractValue,ProjectValue,NetValue,CashSpent-MEEDStage-LastUpdatedOnString-MainContractAward-MainContractCompletion-OldProjectId,NewProjectId,UltimateProjectId-ContactName,Contact_Job%20Title,Contact_Phone,CompanyName,Company%20Phone%20Number&companyrole=76501-76535-76505-76510-76521-76551&pageNumber=1&pageSize=100";
 const ingestEndpoint = process.env.MEED_INGEST_ENDPOINT || `${String(process.env.MSSD_SITE_URL || "").replace(/\/$/, "")}/api/meed-ingest`;
 const ingestToken = process.env.MEED_INGEST_TOKEN || "";
-
-const required = ["MEED_USERNAME", "MEED_PASSWORD", "MEED_INGEST_TOKEN"];
-const missing = required.filter((key) => !process.env[key]);
-if (!ingestEndpoint || ingestEndpoint === "/api/meed-ingest") missing.push("MEED_INGEST_ENDPOINT or MSSD_SITE_URL");
-if (missing.length) {
-  console.error(`Missing required environment variables: ${missing.join(", ")}`);
-  process.exit(2);
-}
 
 function text(value, fallback = "") {
   return String(value ?? "").replace(/\s+/g, " ").trim() || fallback;
@@ -67,7 +59,7 @@ function parseCellValue(cellXml, sharedStrings) {
   return decodeXml(cellXml.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? "");
 }
 
-function parseWorkbook(buffer, { contactsOnly = false, eventsOnly = false } = {}) {
+function parseWorkbook(buffer, { contactsOnly = false, eventsOnly = false, allSheets = false } = {}) {
   const zip = unzipSync(new Uint8Array(buffer));
   const sharedXml = zip["xl/sharedStrings.xml"] ? strFromU8(zip["xl/sharedStrings.xml"]) : "";
   const sharedStrings = parseSharedStrings(sharedXml);
@@ -80,9 +72,9 @@ function parseWorkbook(buffer, { contactsOnly = false, eventsOnly = false } = {}
     const rowMatches = sheetXml.match(/<row[\s\S]*?<\/row>/g) || [];
     for (const rowXml of rowMatches) {
       const cells = [];
-      for (const match of rowXml.matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/g)) {
+      for (const match of rowXml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const attrs = match[1];
-        const body = match[2];
+        const body = match[2] ?? "";
         const ref = attrs.match(/\sr="([^"]+)"/)?.[1] || "";
         cells[colIndex(ref)] = parseCellValue(`<c${attrs}>${body}</c>`, sharedStrings);
       }
@@ -90,6 +82,8 @@ function parseWorkbook(buffer, { contactsOnly = false, eventsOnly = false } = {}
     }
     return rows;
   });
+
+  if (allSheets) return parsedSheets;
 
   // MEED stores contact rows on a separate worksheet ("Projects with Roles").
   // Select the worksheet by its header instead of always parsing sheet1.xml.
@@ -144,6 +138,137 @@ function pickNonEmpty(entry, patterns) {
     if (found) return text(entry[found]);
   }
   return "";
+}
+
+// Use only explicitly named news fields. An event date, headline URL or Last
+// Updated column is not a news item. Treat placeholders as missing exports.
+const latestColumns = [
+  /^(?:meed|project)?(?:latestnews|mostrecentnews|latestprojectnews)(?:text|description|summary|body)?$/,
+  /^(?:meed|project)?latestnews(?:headline|title)$/,
+];
+const updateColumns = [
+  /^(?:meed|project)?(?:newsandupdates?|newsupdates?|projectupdates?|news|updates|newshistory)(?:text|description)?$/,
+];
+const articleColumns = [
+  ...updateColumns,
+  /^(?:news|article|update)(?:body|details|description|text|summary)$/,
+];
+const headlineColumns = [/^(?:news|article|update)(?:headline|title)$/, /^headline$/];
+const projectIds = /^(?:oldprojectid|newprojectid|projectid|meedid|recordid|projectnumber)$/;
+
+function newsValue(entry, patterns) {
+  for (const pattern of patterns) {
+    for (const [key, raw] of Object.entries(entry)) {
+      if (!pattern.test(normalizeHeader(key))) continue;
+      const value = text(raw);
+      if (value && !/^(?:n\/?a|none|null|undefined|[-–—]+|#n\/a)$/i.test(value)) return value;
+    }
+  }
+  return "";
+}
+
+function mergeNewsSheets(records, sheets) {
+  const index = new Map();
+  for (const record of records) {
+    for (const id of record.sourceProjectIds) {
+      const key = id.toLowerCase();
+      if (!index.has(key)) index.set(key, new Set());
+      index.get(key).add(record);
+    }
+  }
+  const grouped = new Map();
+  let count = 0;
+  for (const sheet of sheets) {
+    const header = sheet.findIndex((row) => {
+      const keys = row.map(normalizeHeader);
+      return (
+        keys.some((key) => projectIds.test(key)) &&
+        keys.some((key) => [...articleColumns, ...headlineColumns, ...latestColumns].some((pattern) => pattern.test(key)))
+      );
+    });
+    if (header < 0) continue;
+    count++;
+    const headers = sheet[header];
+    for (const row of sheet.slice(header + 1)) {
+      const entry = {};
+      headers.forEach((label, i) => {
+        entry[label] = row[i];
+      });
+      const country = pickNonEmpty(entry, [/^(?:meed)?country$/]).toLowerCase();
+      const matches = new Set();
+      for (const [label, value] of Object.entries(entry)) {
+        if (!projectIds.test(normalizeHeader(label))) continue;
+        for (const record of index.get(text(value).toLowerCase()) ?? []) {
+          if (!country || country === record.country.toLowerCase()) matches.add(record);
+        }
+      }
+      // Never attribute ambiguous cross-market IDs or match on project titles.
+      if (matches.size !== 1) continue;
+      const [record] = matches;
+      const latest = newsValue(entry, latestColumns);
+      const article = newsValue(entry, articleColumns);
+      const title = newsValue(entry, headlineColumns);
+      const date = parseDate(
+        pickNonEmpty(entry, [/^(?:(?:news|article|publication|publish|published|update)date|date)$/]),
+      );
+      const dated = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
+      const body = [...new Set([title, article].filter(Boolean))].join(" — ");
+      if (!body && !latest) continue;
+      if (!grouped.has(record)) grouped.set(record, []);
+      grouped.get(record).push({ date: dated, body, latest });
+    }
+  }
+  for (const [record, articles] of grouped) {
+    articles.sort((a, b) => b.date.localeCompare(a.date));
+    const reports = articles.filter((a) => a.body);
+    const lines = reports.map((a) => [a.date, a.body].filter(Boolean).join(" · "));
+    record.newsAndUpdates = [...new Set([record.newsAndUpdates, ...lines].filter(Boolean))]
+      .join("\n\n")
+      .slice(0, 12000);
+    // Undated rows have no reliable order. Only an explicit latest field
+    // or a dated item can be called the most recent news.
+    record.latestNews ||= articles.find((a) => a.latest)?.latest || (reports[0]?.date ? lines[0] : "") || "";
+  }
+  return count;
+}
+
+export function readProjectExport(buffer) {
+  const sheets = parseWorkbook(buffer, { allSheets: true });
+  // A news sheet can repeat project names and countries. Prefer the project
+  // table even when all news columns were moved to a separate worksheet.
+  const candidates = sheets.filter((rows) => rows.some((row) => matchesHeaderRow(row)));
+  const main = candidates.find((rows) =>
+    rows.find((row) => matchesHeaderRow(row)).some((value) =>
+      /^(?:projectstage|stage|projectstatus|sector|estimatedbudget|netprojectvalue|scope)/.test(normalizeHeader(value)),
+    ),
+  ) ?? candidates[0];
+  if (!main) throw new Error("Could not detect the MEED project worksheet");
+  const entries = objectRows(main);
+  const records = toRecords(entries);
+  const columns = Object.keys(entries[0] ?? {}).map(normalizeHeader);
+  const news = {
+    latestColumn: columns.some((key) => latestColumns.some((pattern) => pattern.test(key))),
+    updatesColumn: columns.some((key) => updateColumns.some((pattern) => pattern.test(key))),
+    extraSheets: mergeNewsSheets(
+      records,
+      sheets.filter((sheet) => sheet !== main),
+    ),
+    withLatest: records.filter((r) => r.latestNews).length,
+    withUpdates: records.filter((r) => r.newsAndUpdates).length,
+    missingBoth: records.filter((r) => !r.latestNews && !r.newsAndUpdates).length,
+  };
+  return { records, news };
+}
+
+// Older leads can leave the top-N promotion window. Send their news only,
+// never promote additional leads or overwrite their commercial information.
+export function newsRefresh(records, promoted) {
+  const selected = new Set(promoted);
+  return records
+    .filter((r) => !selected.has(r) && r.sourceProjectIds.length && (r.latestNews || r.newsAndUpdates))
+    .map(({ country, meedId, latestNews, newsAndUpdates }) => ({
+      country, meedId, latestNews: latestNews.slice(0, 12000), newsAndUpdates: newsAndUpdates.slice(0, 12000),
+    }));
 }
 
 function parseUsdM(value) {
@@ -203,7 +328,7 @@ function toRecords(entries) {
   const idByAnyProjectId = new Map();
 
   for (const entry of entries) {
-    const meedId = pick(entry, [/^id$/, /projectid|meedid|recordid/]);
+    const meedId = pickNonEmpty(entry, [/^id$/, projectIds]);
     const oldProjectId = pick(entry, [/^oldprojectid$/]);
     const newProjectId = pick(entry, [/^newprojectid$/]);
     if (meedId) idByAnyProjectId.set(meedId, meedId);
@@ -223,8 +348,8 @@ function toRecords(entries) {
     const projectObjectives = pickNonEmpty(entry, [/projectobjectives/, /objectives/]);
     const projectScope = pickNonEmpty(entry, [/projectscope/, /scopeofwork/, /scope/]);
     const keyProjectMilestones = pickNonEmpty(entry, [/keyprojectmilestones/, /projectmilestones/, /milestones/]);
-    const newsAndUpdates = pickNonEmpty(entry, [/newsandupdates/, /projectnewsupdates/, /newsupdates/]);
-    const latestNews = pickNonEmpty(entry, [/latestnews/, /mostrecentnews/, /projectlatestnews/]);
+    const newsAndUpdates = newsValue(entry, updateColumns);
+    const latestNews = newsValue(entry, latestColumns);
     const country = pick(entry, [/^country$/, /^meedcountry$/]);
     const city = pick(entry, [/city|town|meedcitytown/]);
     const industry = pick(entry, [/^industry$/, /^sector$/, /^subsector$/]);
@@ -257,7 +382,8 @@ function toRecords(entries) {
     const contacts = [contactRole, contactCompany, contactName, contactTitle, contactEmail, contactPhone, companyPhone].some(Boolean)
       ? [{ role: contactRole, company: contactCompany, name: contactName, title: contactTitle, email: contactEmail, phone: contactPhone, companyPhone, source: "MEED Projects with Roles" }]
       : [];
-    const meedId = pick(entry, [/^id$/, /projectid|meedid|recordid/]) || title.replace(/\W+/g, "-").slice(0, 60);
+    const sourceId = pickNonEmpty(entry, [/^id$/, projectIds]);
+    const meedId = sourceId || title.replace(/\W+/g, "-").slice(0, 60);
     const oldProjectId = pick(entry, [/^oldprojectid$/]);
     const newProjectId = pick(entry, [/^newprojectid$/]);
     const ultimateProjectId = pick(entry, [/^ultimateprojectid$/]);
@@ -271,7 +397,7 @@ function toRecords(entries) {
     return {
       meedId,
       parentMeedId,
-      sourceProjectIds: [...new Set([meedId, oldProjectId, newProjectId].filter(Boolean))],
+      sourceProjectIds: [...new Set([sourceId, oldProjectId, newProjectId].filter(Boolean))],
       title,
       country,
       city,
@@ -405,7 +531,7 @@ function mergeProjectEvents(records, entries) {
   return { sourceEvents: entries.length, matchedEvents, unmatchedEvents, recordsWithMilestones: records.filter((record) => text(record.keyProjectMilestones)).length };
 }
 
-function selectPromoted(records) {
+export function selectPromoted(records) {
   return [...records]
     .filter((record) => isActiveStage(record.stage))
     .sort((a, b) => {
@@ -603,8 +729,9 @@ async function main() {
   try {
     const { filePath, browser } = await loginAndDownload(projectSearchUrl, "meed-projects");
     const buffer = await (await import("node:fs/promises")).readFile(filePath);
-    const entries = objectRows(parseWorkbook(buffer));
-    const records = toRecords(entries);
+    const { records, news } = readProjectExport(buffer);
+    console.log("MEED news coverage:", JSON.stringify(news));
+    if (news.missingBoth === records.length) console.warn("::warning::No project news found in this export. Existing news will be retained.");
     let milestoneStats = { enabled: false, sourceEvents: 0, matchedEvents: 0, unmatchedEvents: 0, recordsWithMilestones: records.filter((record) => text(record.keyProjectMilestones)).length, warning: "" };
     try {
       const eventEntries = objectRows(parseWorkbook(buffer, { eventsOnly: true }), { eventsOnly: true });
@@ -648,8 +775,9 @@ async function main() {
       searchUrl: projectSearchUrl,
       contactSearchUrl: contactSearchUrl || null,
       status: (contactStats.enabled && contactStats.warning) || milestoneStats.warning ? "partial" : "completed",
-      stats: { ...statsFrom(records, promoted), milestones: milestoneStats, contacts: contactStats },
+      stats: { ...statsFrom(records, promoted), milestones: milestoneStats, contacts: contactStats, news },
       records: promoted,
+      newsRefresh: newsRefresh(records, promoted),
     };
     await writeFile(join(artifactDir, "meed-ingest-payload.json"), JSON.stringify(payload, null, 2));
     ingestPostAttempted = true;
@@ -684,4 +812,13 @@ async function main() {
   }
 }
 
-await main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const required = ["MEED_USERNAME", "MEED_PASSWORD", "MEED_INGEST_TOKEN"];
+  const missing = required.filter((key) => !process.env[key]);
+  if (!ingestEndpoint || ingestEndpoint === "/api/meed-ingest") missing.push("MEED_INGEST_ENDPOINT or MSSD_SITE_URL");
+  if (missing.length) {
+    console.error(`Missing required environment variables: ${missing.join(", ")}`);
+    process.exit(2);
+  }
+  await main();
+}

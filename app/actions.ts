@@ -841,6 +841,24 @@ export async function getManualOpportunities() {
   return allAvailableOpportunities(db);
 }
 
+// Keep news polling scoped to the selected lead. A missing or revoked grant
+// returns no content, even if a tab was open before access changed.
+export async function getLeadNews(opportunityId: string) {
+  const { profile, db } = await currentIdentity();
+  const id = typeof opportunityId === "string" ? opportunityId.trim() : "";
+  if (!id || id.length > 160 || !profile || profile.status !== "approved" ||
+      (profile.expiresAt && profile.expiresAt.getTime() <= Date.now())) return null;
+  if (profile.identityType === "psm") {
+    if (!(await psmAccess(env.DB, profile)).titles.has(id)) return null;
+  } else if (!profile.identityType.startsWith("huawei_")) return null;
+  const [row] = await db.select({
+    country: storedOpportunities.country, industry: storedOpportunities.industry,
+    latestNews: storedOpportunities.latestNews, newsAndUpdates: storedOpportunities.newsAndUpdates,
+  }).from(storedOpportunities).where(eq(storedOpportunities.id, id)).limit(1);
+  if (!row || (profile.identityType === "psm" && !inScope(scopeOf(profile), row))) return null;
+  return { latestNews: row.latestNews, newsAndUpdates: row.newsAndUpdates };
+}
+
 export async function getInternalOpportunityDetail(opportunityId: string): Promise<Opportunity> {
   const { profile, db } = await currentIdentity();
   if (!profile || profile.status !== "approved" || (!profile.identityType.startsWith("huawei_") && profile.identityType !== "psm")) throw new Error("FORBIDDEN");
