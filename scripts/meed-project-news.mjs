@@ -73,8 +73,13 @@ export async function readOverview(page, id) {
       timeout: 5000,
     })
     .catch(() => {});
-  await page.waitForLoadState("load", { timeout: 4000 }).catch(() => {});
-  const sections = await page.evaluate(parseOverviewSections);
+  // Once both sections have text, unrelated images and trackers need not
+  // block the next project. Allow the original load window for late sections.
+  let sections = await page.evaluate(parseOverviewSections);
+  if (!sections.newsAndUpdates.length || !sections.latestNews.length) {
+    await page.waitForLoadState("load", { timeout: 4000 }).catch(() => {});
+    sections = await page.evaluate(parseOverviewSections);
+  }
   if (!sections.hasUpdates && !sections.hasLatest) return { error: "no-sections" };
   return {
     ...sections,
@@ -85,7 +90,7 @@ export async function readOverview(page, id) {
 
 // Read project details using the existing authorized session. Cover projects
 // outside the promotion window too. They can update existing leads only.
-export async function collectOverviewNews(records, read, { budgetMs = 12 * 60 * 1000, concurrency = 2 } = {}) {
+export async function collectOverviewNews(records, read, { budgetMs = 30 * 60 * 1000, concurrency = 2 } = {}) {
   const deadline = Date.now() + budgetMs;
   const byId = new Map();
   for (const record of records) {

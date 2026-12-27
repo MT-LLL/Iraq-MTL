@@ -19,7 +19,8 @@ jobs:
   ingest:
     name: Login to MEED, export Excel, and sync opportunities
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Reserve time for setup, both exports and verified submission around the 30-minute detail pass.
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
