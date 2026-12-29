@@ -1,8 +1,14 @@
 name: MEED Daily Ingest
 
+run-name: ${{ inputs.scheduled_date && format('MTL automatic {0}', inputs.scheduled_date) || github.workflow }}
+
 on:
   workflow_dispatch:
     inputs:
+      scheduled_date:
+        description: "Internal scheduler Baghdad date; leave blank for manual run."
+        type: string
+        required: false
       verify_news_project:
         description: "Optional New ProjectId for a read-only news check. No database writes or artifact upload."
         type: string
@@ -15,6 +21,10 @@ concurrency:
   group: meed-weekly-ingest
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   ingest:
     name: Login to MEED, export Excel, and sync opportunities
@@ -26,21 +36,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Gate daily automatic acquisition
+        id: daily_gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MTL_SCHEDULED_DATE: ${{ inputs.scheduled_date }}
+          MTL_WORKFLOW: meed-weekly-ingest.yml
+        run: node .github/scripts/mtl-daily-gate.mjs
+
       - name: Use Node.js
+        if: steps.daily_gate.outputs.collect == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
 
       - name: Install app dependencies
+        if: steps.daily_gate.outputs.collect == 'true'
         run: npm ci
 
       - name: Install Playwright browser
+        if: steps.daily_gate.outputs.collect == 'true'
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
 
       - name: Run MEED ingest
+        if: steps.daily_gate.outputs.collect == 'true'
         env:
           MEED_USERNAME: ${{ secrets.MEED_USERNAME }}
           MEED_PASSWORD: ${{ secrets.MEED_PASSWORD }}
@@ -59,7 +81,7 @@ jobs:
 
       # A public Actions artifact would expose licensed spreadsheets and contacts.
       - name: Upload MEED ingest artifacts
-        if: always() && github.event.repository.private == true && github.ref == 'refs/heads/main' && !inputs.verify_news_project
+        if: always() && steps.daily_gate.outputs.collect == 'true' && github.event.repository.private == true && github.ref == 'refs/heads/main' && !inputs.verify_news_project
         uses: actions/upload-artifact@v4
         with:
           name: meed-ingest-artifacts

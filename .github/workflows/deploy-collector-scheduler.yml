@@ -1,0 +1,57 @@
+name: Deploy MTL collector scheduler
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "scheduler/**"
+      - ".github/workflows/deploy-collector-scheduler.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-mtl-collector-scheduler
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test scheduling and duplicate guard without live dispatch
+        run: node --test scheduler/*.test.mjs
+      - name: Deploy independent cron worker when dispatch credential is configured
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MTL_SCHEDULER_GITHUB_TOKEN: ${{ secrets.MTL_SCHEDULER_GITHUB_TOKEN }}
+        run: |
+          if [ -z "$MTL_SCHEDULER_GITHUB_TOKEN" ]; then
+            echo "::warning::Dispatch credential not configured; existing GitHub collector schedules remain active. Scheduler has not been deployed."
+            exit 0
+          fi
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          # Test only read access to each existing workflow. Never put a token in output or command arguments.
+          node --input-type=module - <<'JS'
+          import { WORKFLOWS, listDailyRuns, baghdadDay } from "./scheduler/daily.mjs";
+          for (const workflow of WORKFLOWS) {
+            await listDailyRuns({ token: process.env.MTL_SCHEDULER_GITHUB_TOKEN, workflow, day: baghdadDay(Date.now()) });
+          }
+          console.log("Collector Actions read access verified.");
+          JS
+          umask 077
+          secret_file="$(mktemp)"
+          trap 'rm -f "$secret_file"' EXIT
+          node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({MTL_SCHEDULER_GITHUB_TOKEN: process.env.MTL_SCHEDULER_GITHUB_TOKEN}))' "$secret_file"
+          npx --yes wrangler@4.92.0 deploy --config scheduler/wrangler.toml --secrets-file "$secret_file"
+          echo "Independent collector scheduler deployed; live 08:30 trigger must still be verified."

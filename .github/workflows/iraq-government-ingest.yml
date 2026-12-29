@@ -1,7 +1,14 @@
 name: Iraq Government Official Sites Ingest
 
+run-name: ${{ inputs.scheduled_date && format('MTL automatic {0}', inputs.scheduled_date) || github.workflow }}
+
 on:
   workflow_dispatch:
+    inputs:
+      scheduled_date:
+        description: "Internal scheduler Baghdad date; leave blank for manual run."
+        type: string
+        required: false
   schedule:
     # Daily at 08:30 Baghdad (05:30 UTC).
     - cron: "30 5 * * *"
@@ -9,6 +16,10 @@ on:
 concurrency:
   group: iraq-government-official-ingest
   cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   ingest:
@@ -18,14 +29,25 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Gate daily automatic acquisition
+        id: daily_gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MTL_SCHEDULED_DATE: ${{ inputs.scheduled_date }}
+          MTL_WORKFLOW: iraq-government-ingest.yml
+        run: node .github/scripts/mtl-daily-gate.mjs
+
       - name: Use Node.js
+        if: steps.daily_gate.outputs.collect == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
       - name: Install app dependencies
+        if: steps.daily_gate.outputs.collect == 'true'
         run: npm ci
       - name: Collect official government notices and sync to D1
+        if: steps.daily_gate.outputs.collect == 'true'
         env:
           IRAQ_GOV_SOURCES: ${{ secrets.IRAQ_GOV_SOURCES }}
           GOVERNMENT_INGEST_ENDPOINT: ${{ secrets.GOVERNMENT_INGEST_ENDPOINT }}
@@ -37,7 +59,7 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: node scripts/iraq-government-ingest.mjs
       - name: Upload government ingest artifacts
-        if: always()
+        if: always() && steps.daily_gate.outputs.collect == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: iraq-government-ingest-artifacts

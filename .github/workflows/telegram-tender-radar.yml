@@ -1,7 +1,14 @@
 name: Telegram Tender Radar
 
+run-name: ${{ inputs.scheduled_date && format('MTL automatic {0}', inputs.scheduled_date) || github.workflow }}
+
 on:
   workflow_dispatch:
+    inputs:
+      scheduled_date:
+        description: "Internal scheduler Baghdad date; leave blank for manual run."
+        type: string
+        required: false
   schedule:
     # Daily at 08:30 Baghdad (05:30 UTC).
     - cron: "30 5 * * *"
@@ -9,6 +16,10 @@ on:
 concurrency:
   group: telegram-tender-radar
   cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   ingest:
@@ -20,16 +31,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Gate daily automatic acquisition
+        id: daily_gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MTL_SCHEDULED_DATE: ${{ inputs.scheduled_date }}
+          MTL_WORKFLOW: telegram-tender-radar.yml
+        run: node .github/scripts/mtl-daily-gate.mjs
+
       - name: Use Node.js
+        if: steps.daily_gate.outputs.collect == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
 
       - name: Install app dependencies
+        if: steps.daily_gate.outputs.collect == 'true'
         run: npm ci
 
       - name: Run Telegram tender ingest
+        if: steps.daily_gate.outputs.collect == 'true'
         env:
           TELEGRAM_CHANNELS: ${{ secrets.TELEGRAM_CHANNELS }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -49,7 +71,7 @@ jobs:
         run: node scripts/telegram-tender-ingest.mjs
 
       - name: Upload Telegram ingest artifacts
-        if: always()
+        if: always() && steps.daily_gate.outputs.collect == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: telegram-tender-artifacts
