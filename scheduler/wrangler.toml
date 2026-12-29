@@ -1,0 +1,13 @@
+name = "iraq-mtl-collector-scheduler"
+main = "daily.mjs"
+compatibility_date = "2026-05-15"
+workers_dev = false
+preview_urls = false
+keep_vars = true
+
+[observability]
+enabled = true
+
+[triggers]
+# 08:30 Baghdad primary, 08:40/08:50 retry only if no successful/active automatic run.
+crons = ["30,40,50 5 * * *"]
