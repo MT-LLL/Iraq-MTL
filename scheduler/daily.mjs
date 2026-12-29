@@ -4,6 +4,11 @@ export const WORKFLOWS = [
   "iraq-government-ingest.yml",
   "telegram-tender-radar.yml",
 ];
+const INGEST_STEPS = {
+  "meed-weekly-ingest.yml": "Run MEED ingest",
+  "iraq-government-ingest.yml": "Collect official government notices and sync to D1",
+  "telegram-tender-radar.yml": "Run Telegram tender ingest",
+};
 export const API_ROOT = "https://api.github.com/repos/MT-LLL/Iraq-MTL";
 
 export function baghdadDay(time) {
@@ -42,10 +47,33 @@ export async function listDailyRuns({ token, workflow, day, fetcher = fetch }) {
   return data.workflow_runs.filter(run => automaticRun(run, day));
 }
 
+// A later artifact upload or post-job cleanup can fail after the acquisition itself
+// completed. Inspect the actual ingest step (including prior run attempts) before
+// replaying a completed-but-unsuccessful workflow.
+export async function collectionSucceeded({ token, workflow, run, fetcher = fetch }) {
+  if (run.status !== "completed") return false;
+  if (run.conclusion === "success") return true;
+  if (!WORKFLOWS.includes(workflow) || !/^\d+$/.test(String(run.id))) throw new Error("Invalid collector run");
+  const url = new URL(API_ROOT + "/actions/runs/" + run.id + "/jobs");
+  url.searchParams.set("filter", "all");
+  url.searchParams.set("per_page", "100");
+  const res = await fetcher(url, { headers: apiHeaders(token), signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error("List collector jobs HTTP " + res.status);
+  const data = await res.json();
+  if (!Array.isArray(data.jobs) || data.total_count > 100) throw new Error("Unexpected or truncated collector job list");
+  return data.jobs.some(job => Array.isArray(job.steps) && job.steps.some(step =>
+    step.name === INGEST_STEPS[workflow] && step.status === "completed" && step.conclusion === "success"));
+}
+
 export async function dispatchOne({ token, workflow, day, fetcher = fetch }) {
   const prior = await listDailyRuns({ token, workflow, day, fetcher });
-  if (prior.some(run => run.status !== "completed" || run.conclusion === "success")) {
+  if (prior.some(run => run.status !== "completed")) {
     return { workflow, outcome: "already-triggered" };
+  }
+  for (const run of prior) {
+    if (await collectionSucceeded({ token, workflow, run, fetcher })) {
+      return { workflow, outcome: "already-triggered" };
+    }
   }
   const res = await fetcher(API_ROOT + "/actions/workflows/" + workflow + "/dispatches", {
     method: "POST",

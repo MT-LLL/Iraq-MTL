@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { baghdadDay, dailyStart, listDailyRuns } from "../../scheduler/daily.mjs";
+import { baghdadDay, dailyStart, listDailyRuns, collectionSucceeded } from "../../scheduler/daily.mjs";
 
 export async function shouldCollect({ event, scheduledDate, runId, now, token, workflow, fetcher = fetch }) {
   // Unmarked manual runs and existing MEED read-only project checks remain unchanged.
@@ -16,7 +16,12 @@ export async function shouldCollect({ event, scheduledDate, runId, now, token, w
   }
   // The existing workflow-level concurrency queue serializes collector executions.
   // A previously successful automatic run means no second production acquisition today.
-  return !runs.some(run => String(run.id) !== String(runId) && run.status === "completed" && run.conclusion === "success");
+  for (const run of runs) {
+    if (String(run.id) !== String(runId) && await collectionSucceeded({ token, workflow, run, fetcher })) {
+      return false;
+    }
+  }
+  return true;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const run = await shouldCollect({

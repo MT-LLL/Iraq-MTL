@@ -10,6 +10,7 @@ const current = { id: 11, head_branch: "main", event: "workflow_dispatch", displ
 const successful = { ...current, id: 10, event: "schedule", status: "completed", conclusion: "success" };
 const manual = { ...successful, id: 9, event: "workflow_dispatch", display_title: "MEED Daily Ingest" };
 const response = (runs) => Response.json({ workflow_runs: runs, total_count: runs.length });
+const jobs = (steps = []) => Response.json({ jobs: [{ steps }], total_count: 1 });
 const inputs = { token: "test-only", workflow: WORKFLOWS[0], day };
 
 test("05:30 UTC is Baghdad 08:30, date rollover is local", () => {
@@ -43,9 +44,9 @@ test("Cloudflare retry does not dispatch when scheduled/automatic run is active 
 });
 test("failed automatic run may be retried; failed lookup must not blindly dispatch", async () => {
   let calls = 0;
-  const fetcher = async (_, init) => { calls++; return init.method === "POST" ? new Response(null,{status:204}) :
-    response([{...successful,conclusion:"failure"}]); };
-  assert.equal((await dispatchOne({...inputs,fetcher})).outcome,"dispatched"); assert.equal(calls,2);
+  const fetcher = async (url, init) => { calls++; return init.method === "POST" ? new Response(null,{status:204}) :
+    String(url).includes("/jobs?") ? jobs() : response([{...successful,conclusion:"failure"}]); };
+  assert.equal((await dispatchOne({...inputs,fetcher})).outcome,"dispatched"); assert.equal(calls,3);
   await assert.rejects(dispatchOne({...inputs,fetcher:async()=>new Response(null,{status:403})}),/List runs HTTP 403/);
   await assert.rejects(dispatchOne({...inputs,workflow:"deploy-cloudflare.yml",fetcher}),/Unknown collector/);
 });
@@ -65,7 +66,34 @@ test("manual execution is unchanged; existing concurrency plus ledger prevent du
   assert.equal(await shouldCollect({...opts,fetcher:async()=>response([current])}),true);
   assert.equal(await shouldCollect({...opts,fetcher:async()=>response([current,successful])}),false);
   assert.equal(await shouldCollect({...opts,fetcher:async()=>response([current,manual])}),true);
-  assert.equal(await shouldCollect({...opts,fetcher:async()=>response([current,{...successful,conclusion:"failure"}])}),true);
+  assert.equal(await shouldCollect({...opts,fetcher:async(url)=>String(url).includes("/jobs?") ? jobs() : response([current,{...successful,conclusion:"failure"}])}),true);
   assert.equal(await shouldCollect({...opts,scheduledDate:"2026-12-29",fetcher:()=>{throw Error("no network");}}),false);
   await assert.rejects(shouldCollect({...opts,fetcher:async()=>response([])}),/not visible/);
+});
+
+test("an ingest success followed by failed artifact or cleanup is not replayed", async () => {
+  const stepsByWorkflow = ["Run MEED ingest", "Collect official government notices and sync to D1", "Run Telegram tender ingest"];
+  for (let i = 0; i < WORKFLOWS.length; i++) {
+    const workflow = WORKFLOWS[i];
+    const failed = {...successful, conclusion: "failure"};
+    const fetcher = async (url, init) => {
+      assert.notEqual(init.method, "POST");
+      if (String(url).includes("/jobs?")) {
+        assert.match(String(url), /filter=all/);
+        return jobs([{name: stepsByWorkflow[i], status:"completed", conclusion:"success"},
+          {name:"Upload ingest artifacts", status:"completed", conclusion:"failure"}]);
+      }
+      return response([failed,current]);
+    };
+    const retryFetcher = async (url, init) => String(url).includes("/jobs?") ? fetcher(url, init) : response([failed]);
+    assert.equal((await dispatchOne({...inputs,workflow,fetcher:retryFetcher})).outcome, "already-triggered");
+    assert.equal(await shouldCollect({event:"workflow_dispatch",scheduledDate:day,runId:11,now:start+60000,token:"test-only",workflow,fetcher}), false);
+  }
+});
+test("unavailable job evidence fails closed rather than dispatching another collection", async () => {
+  const fetcher = async (url, init) => {
+    assert.notEqual(init.method, "POST");
+    return String(url).includes("/jobs?") ? new Response(null,{status:503}) : response([{...successful,conclusion:"failure"}]);
+  };
+  await assert.rejects(dispatchOne({...inputs,fetcher}), /List collector jobs HTTP 503/);
 });
