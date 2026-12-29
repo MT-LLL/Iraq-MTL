@@ -72,8 +72,10 @@ export async function scheduleCollectors({ token, scheduledTime, now = Date.now(
   return results.map(result => result.value);
 }
 
-export default {
+const scheduler = {
   async scheduled(event, env) {
     await scheduleCollectors({ token: env.MTL_SCHEDULER_GITHUB_TOKEN, scheduledTime: event.scheduledTime });
   },
 };
+
+export default scheduler;
